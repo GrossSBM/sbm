@@ -5,8 +5,8 @@
 ## spectral clustering initializations. It can miss partitions that require several blocks to be
 ## split at the same time (e.g. two compartments in a food web: consumers and their resources must be
 ## separated together). These functions provide other initial clusterings (k-means on the rows /
-## columns of the network, or clusterings supplied by the user), run the VEM algorithm from them,
-## and then let blockmodels split and merge again from the new solutions.
+## columns of the network, or clusterings supplied by the user), given to blockmodels (add_inits()),
+## which runs the VEM algorithm from them, then splits and merges again from the new solutions.
 
 ## Profiles of the nodes used by k-means: missing values replaced by the mean of the network
 .profiles_for_kmeans <- function(X) {
@@ -30,26 +30,8 @@
   as.integer(factor(cl))
 }
 
-## Run the VEM algorithm of a blockmodels object from additional initializations, then explore again
-## (splits and merges) from the new solutions.
-## inits: list of blockmodels membership objects; Q: index of each one in blockmodels (number of
-## blocks for SBM, total number of blocks for LBM).
-.add_inits_to_BM <- function(BMobject, inits, Q) {
-  if (length(inits) == 0) return(invisible(BMobject))
-  ## blockmodels stores the models by index Q = 1, 2, ...: make sure all the indexes up to max(Q)
-  ## have been explored before adding the new solutions
-  if (max(Q) > length(BMobject$ICL)) {
-    BMobject$explore_min <- max(Q)
-    BMobject$estimate()
-  }
-  for (q in sort(unique(Q))) BMobject$do_with_inits(inits[Q == q], q, 1)
-  BMobject$estimate()
-  invisible(BMobject)
-}
-
 ## Initializations for a simple SBM
 .classifInit_simple <- function(classifInit, BMobject, Y, directed) {
-  membership <- ifelse(directed, "SBM", "SBM_sym")
   n <- nrow(Y)
   if (identical(classifInit, "kmeans")) {
     Yp <- Y; diag(Yp) <- NA
@@ -61,10 +43,8 @@
     classifs <- lapply(classifInit, .check_classif, n = n, what = "nodes")
   }
   classifs <- Filter(Negate(is.null), classifs)
-  nodes_covar <- BMobject$nodes_covariates[["node"]]
-  inits <- lapply(classifs, function(cl)
-    getRefClass(membership)(classif = cl, nodes_covar = nodes_covar))
-  .add_inits_to_BM(BMobject, inits, Q = sapply(classifs, max))
+  if (length(classifs) > 0) BMobject$add_inits(classifs)
+  invisible(BMobject)
 }
 
 ## Initializations for a bipartite SBM (LBM: blockmodels indexes the models by K_row + K_col)
@@ -94,8 +74,6 @@
     })
   }
   classifs <- Filter(Negate(is.null), classifs)
-  inits <- lapply(classifs, function(cl)
-    getRefClass("LBM")(classif = cl, row_covar = BMobject$nodes_covariates[["row"]],
-                       col_covar = BMobject$nodes_covariates[["col"]]))
-  .add_inits_to_BM(BMobject, inits, Q = sapply(classifs, function(cl) max(cl[[1]]) + max(cl[[2]])))
+  if (length(classifs) > 0) BMobject$add_inits(classifs)
+  invisible(BMobject)
 }
