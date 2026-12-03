@@ -300,7 +300,7 @@ pred <- myMSBM_NA$predict()
 missingBB <- is.na(listSBM_NA[[2]]$networkData)
 tapply(pred[[2]][missingBB], listSBM[[2]]$networkData[missingBB], mean)
 #>         0         1 
-#> 0.5315599 0.6906959
+#> 0.5268674 0.6906959
 ```
 
 ## 9. Parallel computing
