@@ -66,7 +66,7 @@ plotMatrix = function(Mat, dimLabels, clustering = NULL, plotOptions = list()){
   if ((!currentOptions$rowNames)){rownames(Mat)= 1:n1}
   if ((!currentOptions$colNames)){colnames(Mat)= 1:n2}
 
-  u <- range(c(Mat))
+  u <- range(c(Mat), na.rm = TRUE)
 
   binary = FALSE
   val <- sort(unique(c(Mat)))
@@ -350,13 +350,13 @@ plotMultipartiteMatrix = function(listMat, E, nbNodes, namesFG,namesLayers, dist
     list_Mat = lapply(1:nbNet,function(l){
       model <- distrib[l]
       mat  <- list_Mat[[l]]
-      if (model == "poisson"){mat = mat/max(mat)}
-      range_mat <- max(mat) - min(mat)
+      if (model == "poisson"){mat = mat/max(mat, na.rm = TRUE)}
+      range_mat <- max(mat, na.rm = TRUE) - min(mat, na.rm = TRUE)
       if ( !(model %in% c("bernoulli","poisson"))){
         if (range_mat !=0){
-          mat = (mat - min(mat))/(range_mat) + 0.1
+          mat = (mat - min(mat, na.rm = TRUE))/(range_mat) + 0.1
         }
-        else{if (min(mat)==0){
+        else{if (min(mat, na.rm = TRUE)==0){
           mat = mat}
           else{
             mat = mat/mat}
