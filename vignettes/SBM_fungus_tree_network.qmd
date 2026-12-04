@@ -527,10 +527,10 @@ fungiC <- which(share > 0.8); fungiC <- fungiC[order(-degF[fungiC])] # generalis
 fungiB <- which(share < 0.2)                                         # broadleaf fungi
 fungiX <- which(share >= 0.2 & share <= 0.8)                         # fungi of both clades
 a <- function(q, r) round(alphaBip[q, r], 2)
-# links of the broadleaved trees of the mixed block with the specialists of each clade
+# fungi hosted by the broadleaved trees of the mixed block: broadleaf and conifer specialists
 mixedB <- zT == treesM & clade == "broadleaved"
-linksBB <- sum(tree_fungus[mixedB, zF %in% fungiB])
-linksBC <- sum(tree_fungus[mixedB, zF == fungiC[2]])
+nbFungiBB <- sum(colSums(tree_fungus[mixedB, zF %in% fungiB, drop = FALSE]) > 0)
+nbFungiBC <- sum(colSums(tree_fungus[mixedB, zF == fungiC[2], drop = FALSE]) > 0)
 ```
 
 The tree blocks separate the two clades (blocks `r paste(treesC, collapse = " and ")` are made of conifers, block `r paste(treesB, collapse = ", ")` of broadleaves) and, within each clade, the main forest trees from the others. Block `r treesM` is the exception: it gathers trees of both clades which have very few recorded fungi (`r round(fungiT[treesM], 1)` on average). The fungus blocks combine the clade of their hosts with their degree of specialization: fungus block `r fungiC[1]` gathers the `r fungusBlocks$fungi[fungiC[1]]` generalist parasites of conifers (found on `r degF[fungiC[1]]` trees on average), block `r fungiC[2]` the `r fungusBlocks$fungi[fungiC[2]]` conifer specialists, block `r fungiX` `r fungusBlocks$fungi[fungiX]` generalists of both clades and block `r fungiB` the `r fungusBlocks$fungi[fungiB]` broadleaf specialists. The matrix $\widehat{\alpha}$ combines several structures, which the model did not have to be told about:
@@ -539,11 +539,11 @@ The tree blocks separate the two clades (blocks `r paste(treesC, collapse = " an
 - **Connectors.** The few generalists of fungus block `r fungiX` are found in both modules. They are the ones that made the core of the binary projection complete. Epidemiologically, they are the fungi through which a pathogen pressure can be shared between conifer and broadleaf stands.
 - **Nestedness.** Within the conifer module, the trees of block `r treesC[1]` host the generalists and many specialists ($\widehat{\alpha}_{`r treesC[1]` `r fungiC[2]`} =$ `r a(treesC[1], fungiC[2])`), those of block `r treesC[2]` host the generalists but few specialists ($\widehat{\alpha}_{`r treesC[2]` `r fungiC[2]`} =$ `r a(treesC[2], fungiC[2])`): the specialists of the poorer trees tend to be a subset of those of the richer ones.
 
-Block `r treesM` is the only block mixing conifers and broadleaves, like the periphery of the tree-tree networks, and for the same reason. In the SBM, the block of a tree fixes its probability of connection with each block of fungi, and therefore its expected number of fungi. A broadleaved tree with only $2$ recorded fungi is poorly explained by the block of the main broadleaves, which predicts many more, and better explained by the block where all the probabilities of connection are low. Yet the few links of these trees still follow their clade: the broadleaved trees of block `r treesM` have `r linksBB` links with broadleaf specialists and `r linksBC` with conifer specialists. With so few links per tree, the SBM groups them by their low number of fungi rather than by the fungi they host.
+Block `r treesM` is the only one mixing conifers and broadleaves, as did the periphery of the tree-tree networks, and for the same reason. In the SBM, a block fixes the probability of a link with each block of fungi, and therefore the expected number of fungi of its trees: a broadleaved tree with $2$ recorded fungi fits the block of the main broadleaves badly, and fits better the block where all the probabilities of connection are low. However, we see that their few links still follow their clade: the broadleaved trees of block `r treesM` host together `r nbFungiBB` broadleaf specialists and `r nbFungiBC` conifer specialists. This signal is not strong enough to be detected by the blocks. 
 
 ## 4. Following the trees from one model to the next
 
-Each model produced its own blocks, numbered in its own way. The alluvial plot compares them: each model is a vertical axis, stacking its blocks, and each tree is a stripe going from its block in one model to its block in the next one. The clade is given as the first axis, so that the stripes are colored by clade: Yet their few links still follow their clade: the broadleaved trees of block 4 host 39 broadleaf specialists and 0 conifer specialists. With so few links per tree, however, the SBM groups them by their low number of fungi rather than by the fungi they host.
+Each model produced its own blocks, numbered in its own way. The alluvial plot compares them: each model is a vertical axis, stacking its blocks, and each tree is a stripe going from its block in one model to its block in the next one. The clade is given as the first axis, so that the stripes are colored by clade: 
 
 ```{r alluvial all models}
 #| fig-width: 8
