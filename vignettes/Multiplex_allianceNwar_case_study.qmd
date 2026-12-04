@@ -167,7 +167,13 @@ kable(clusterComposition(clust_country_dep, rownames(A)),
 
 plotAlluvial(list(independent = clust_country_indep, dependent = clust_country_dep))
 ```
-From independent to dependent, the model gathers blocks 3 and 2, i.e put together all the countries of Latino and south America. 
+
+```{r same clustering, include = FALSE}
+crossTab <- table(clust_country_indep, clust_country_dep)
+sameClustering <- all(rowSums(crossTab > 0) == 1) && all(colSums(crossTab > 0) == 1)
+```
+
+`r if (sameClustering) "Here the two models give the same clustering: taking the dependence between alliances and wars into account does not change the blocks, only the parameters, as shown below." else "The alluvial plot shows how the blocks change from the independent to the dependent model."`
 
 On top of the clustering comparison, we can compare the ICL criterion to see which of the dependent or independent models is a best fit:
 
