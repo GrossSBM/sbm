@@ -4,6 +4,11 @@
 
 * new option `classifInit` in `estimOptions` of `estimateSimpleSBM()` and `estimateBipartiteSBM()`: additional initializations of the variational EM algorithm, on top of the default exploration of **blockmodels**. `classifInit = "kmeans"` adds k-means clusterings of the nodes according to their connections (row and column of each node for a directed network; rows and columns separately for a bipartite network) for every number of blocks explored; a clustering supplied by the user (vector, or list of two vectors for a bipartite SBM), or a list of such clusterings, can also be given. Blocks are then split and merged again from the new solutions. This helps when the default exploration, which splits one block at a time, misses a partition requiring several blocks to be split together (e.g. compartments of a food web)
 
+## Data and vignettes
+
+* `fungusTreeNetwork`: new entry `tree_clade`, the clade of each tree (factor, "conifer" or "broadleaved"); the entries are documented with their actual names (script in `data-raw/`)
+* the tree/fungus vignette follows the ecological analysis of the four models: core and periphery (binary), phylogenetic signal (weighted), residual gradient once the distances are accounted for (covariates), modularity, connectors and nestedness (bipartite), and an alluvial plot following the trees from one model to the next, colored by clade. The fungus dimension of the bipartite fit is now labelled `fungus` (was `fungis`)
+
 ## Bug fixes
 
 * `estimateMultiplexSBM(dependent = TRUE)`: missing values are now handled (#28), under the missing at random assumption, instead of making **blockmodels** stop with an error: a dyad contributes through the marginal law of the layers observed on it (sum of the probabilities of the compatible combinations of values for Bernoulli layers, gaussian marginal for Gaussian layers), a dyad observed on no layer being ignored. Requires the version of **blockmodels** handling missing values in its dependent multiplex models

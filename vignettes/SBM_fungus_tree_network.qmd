@@ -26,7 +26,7 @@ vignette: >
 
 ## 1. Preliminaries
 
-This vignette illustrates the use of the `estimateSBM` function and the methods accompanying the R6 classes `SimpleSBMfit` and `BipartiteSBMfit`. 
+This vignette illustrates the use of the functions `estimateSimpleSBM` and `estimateBipartiteSBM` and of the methods accompanying the R6 classes `SimpleSBM_fit` and `BipartiteSBM_fit`. The same data set is analyzed with four variants of the SBM, which shows the flexibility of the model: the latent structure (each species belongs to a hidden block, and the blocks drive the interactions) and the inference stay the same, only the distribution of the interactions changes.
 
 ### 1.1 Requirements
 
@@ -47,18 +47,6 @@ runFits  <- !file.exists(fitsFile)
 if (!runFits) load(fitsFile)
 ```
 
-To display the composition of the clusters, we use the following function, which gives a table with the names of the nodes of each cluster in a column:
-
-```{r cluster composition function}
-clusterComposition <- function(memberships, nodeNames) {
-  clusters <- split(nodeNames, factor(memberships, levels = 1:max(memberships)))
-  maxSize  <- max(lengths(clusters))
-  tab <- sapply(clusters, function(x) c(x, rep("", maxSize - length(x))))
-  colnames(tab) <- paste("Cluster", seq_along(clusters))
-  as.data.frame(tab)
-}
-```
-
 ### 1.2 Data set: antagonistic tree/fungus interaction network
 
 We consider the fungus-tree interaction network studied by @tree_fungus_network, available with the package **sbm**:
@@ -70,14 +58,75 @@ str(fungusTreeNetwork, max.level = 1)
 
 This data set provides information about `r nrow(fungusTreeNetwork$fungus_tree)` fungi sampled on `r ncol(fungusTreeNetwork$fungus_tree)` tree species. It is a list with the following entries:
 
+  - `tree_names`: list of the tree species names
+  - `tree_clade`: clade of each tree, conifer (gymnosperms) or broadleaved (angiosperms)
   - `fungus_names`: list of the fungus species names
-  - `tree_names` : list of the tree species names
-  - `fungus_tree` : binary fungus-tree interactions
-  - `tree_tree` : weighted tree-tree interactions (number of common fungal species two tree species host) 
-  - `covar_tree` : covariates associated to pairs of trees (namely genetic, taxonomic and geographic distances)
+  - `fungus_tree`: binary fungus-tree interactions
+  - `tree_tree`: weighted tree-tree interactions (number of common fungal species two tree species host)
+  - `covar_tree`: covariates associated to pairs of trees (namely genetic, taxonomic and geographic distances, scaled between 0 and 1)
 
+Some names are long. For trees, the species of the group are given in parentheses (for instance "Cultivated Poplars (Populus trichocarpa, P. canescens, P.alba, P.nigra and their cultivated hybrids)"). For fungi, some names give the grouped species in parentheses (for instance "Botrytis cinerea (grouped with Botryotinia fuckeliana (anamorphic type))") or a variety or special form (for instance "Coleosporium tussilaginis f.sp. senecionis-silvatici"). To keep the plots and tables readable, we only keep the part before the parentheses, and the genus and species for fungi: the short names still identify each tree and each fungus.
 
-We first consider the tree-tree interactions resulting into a Simple Network. Then we consider the bipartite network between trees and  fungi. 
+```{r short names}
+treeNames   <- trimws(sub("\\(.*", "", fungusTreeNetwork$tree_names))
+fungusNames <- trimws(sub(" (var\\.|f\\.sp\\.) .*", "", sub("\\(.*", "", fungusTreeNetwork$fungus_names)))
+clade       <- fungusTreeNetwork$tree_clade
+table(clade)
+```
+
+```{r data summaries, include = FALSE}
+B <- t(fungusTreeNetwork$fungus_tree)          # trees x fungi
+fungiPerTree <- rowSums(B)
+treesPerFungus <- colSums(B)
+W  <- fungusTreeNetwork$tree_tree
+ut <- upper.tri(W)
+```
+
+The clade of the trees is **not** used by the models: we only use it to interpret the blocks. The tree/fungus network has `r sum(B)` links, that is a connectance of `r round(mean(B), 2)`, and the number of interactions is very uneven. Half of the trees host fewer than `r median(fungiPerTree)` fungi, but some host up to `r max(fungiPerTree)`. Most fungi are specialists: `r sum(treesPerFungus == 1)` of them were recorded on a single tree, while the most generalist ones are found on `r max(treesPerFungus)` trees.
+
+From the same records, three networks can be built, each one asking a different question:
+
+- the *tree-fungus* network itself, a bipartite binary network;
+- a *tree-tree* weighted network, where $Y_{ij}$ is the number of fungi shared by trees $i$ and $j$ (`r round(mean(W[ut]), 1)` on average, at most `r max(W[ut])`);
+- a *tree-tree* binary network, where two trees are linked if they share at least one fungus.
+
+The two tree-tree networks are *projections* of the bipartite one. They are undirected: sharing a fungus is a symmetric relation. We fit four variants of the SBM, summarized below (the last column gives the numbers of blocks selected in the following sections):
+
+```{r models table, echo = FALSE}
+kable(data.frame(
+  Section = c("2.1", "2.2", "2.3", "3"),
+  Network = c("tree-tree, binary", "tree-tree, weighted", "tree-tree, weighted, with covariates", "tree-fungus, bipartite"),
+  `Distribution of an interaction` = c("$\\mathcal{B}ern(\\alpha_{ql})$", "$\\mathcal{P}(\\lambda_{ql})$",
+                                       "$\\mathcal{P}(\\lambda_{ql} \\exp(x_{ij}^\\top \\beta))$", "$\\mathcal{B}ern(\\alpha_{qr})$"),
+  # the fits are run later in the vignette when they are not precomputed
+  `Number of blocks` = if (runFits) rep("see below", 4) else
+    c(mySimpleSBM$nbBlocks, mySimpleSBMPoisson$nbBlocks, mySimpleSBMCov$nbBlocks,
+      paste(myBipartiteSBM$nbBlocks, collapse = " x ")),
+  check.names = FALSE))
+```
+
+To describe the blocks, we use two functions. The first one gives the composition of the blocks, with the names of the nodes of each block in a column:
+
+```{r cluster composition function}
+clusterComposition <- function(memberships, nodeNames) {
+  clusters <- split(nodeNames, factor(memberships, levels = 1:max(memberships)))
+  maxSize  <- max(lengths(clusters))
+  tab <- sapply(clusters, function(x) c(x, rep("", maxSize - length(x))))
+  colnames(tab) <- paste("Cluster", seq_along(clusters))
+  as.data.frame(tab)
+}
+```
+
+The second one gives the number of trees of each clade in each block, and the mean of a characteristic of the trees (for instance their number of partners):
+
+```{r clade composition function}
+cladeComposition <- function(memberships, partners, partnersName = "mean nb of partners") {
+  tab <- as.data.frame.matrix(table(memberships, clade))
+  tab <- cbind(block = as.integer(rownames(tab)), tab)
+  tab[[partnersName]] <- as.vector(round(tapply(partners, memberships, mean), 1))
+  tab
+}
+```
 
 ### 1.3 Mathematical Background
 
@@ -85,23 +134,19 @@ In all the models, each node $i$ belongs to a latent block $Z_i$, and the edges 
 
 ## 2. Analysis of the tree/tree data
 
-### 2.1 Tree-tree binary interaction networks
+### 2.1 Tree-tree binary interaction network: a core and a periphery
 
-We first consider the binary network where an edge is drawn between two trees when they do share a least one common fungi:
-
-Some names are long. For trees, the species of the group are given in parentheses (for instance "Cultivated Poplars (Populus trichocarpa, P. canescens, P.alba, P.nigra and their cultivated hybrids)"). For fungi, some names give the grouped species in parentheses (for instance "Botrytis cinerea (grouped with Botryotinia fuckeliana (anamorphic type))") or a variety or special form (for instance "Coleosporium tussilaginis f.sp. senecionis-silvatici"). To keep the plots and tables readable, we only keep the part before the parentheses, and the genus and species for fungi: the short names still identify each tree and each fungus.
+We first consider the binary network where an edge is drawn between two trees when they share at least one fungus:
 
 ```{r tree_tree_binary network}
-treeNames   <- trimws(sub("\\(.*", "", fungusTreeNetwork$tree_names))
-fungusNames <- trimws(sub(" (var\\.|f\\.sp\\.) .*", "", sub("\\(.*", "", fungusTreeNetwork$fungus_names)))
 tree_tree_binary <- 1 * (fungusTreeNetwork$tree_tree != 0)
 colnames(tree_tree_binary) <- rownames(tree_tree_binary) <- treeNames
 ```
 
-The simple function `plotMyMatrix` can be use to represent simple or bipartite SBM:
+The simple function `plotMyMatrix` can be used to represent simple or bipartite networks:
 
 ```{r tree_tree_binary network plot data}
-plotMyMatrix(tree_tree_binary, dimLabels =c('tree'))
+plotMyMatrix(tree_tree_binary, dimLabels = c('tree'))
 ```
 
 We look for some latent structure of the network by adjusting a simple SBM with the function `estimateSimpleSBM`.
@@ -118,19 +163,18 @@ with $\alpha_{ql} = \alpha_{lq}$ the probability of connection between a tree of
 
 ```{r simpleSBM}
 #| eval: !expr exists("runFits") && runFits
-mySimpleSBM <- tree_tree_binary %>% 
+mySimpleSBM <- tree_tree_binary %>%
   estimateSimpleSBM("bernoulli", dimLabels = 'tree', estimOptions = list(verbosity = 0, plot = FALSE))
 ```
 
-Once fitted, the user can manipulate the fitted model by accessing the various fields and methods enjoyed by the class `simpleSBMfit`. Most important fields and methods are recalled to the user via the `show` method:
-
+Once fitted, the user can manipulate the fitted model by accessing the various fields and methods enjoyed by the class `SimpleSBM_fit`. Most important fields and methods are recalled to the user via the `show` method:
 
 ```{r simpleSBMfit}
 class(mySimpleSBM)
 mySimpleSBM
 ```
 
-For instance, 
+For instance,
 
 ```{r impleSBMfit fields}
 mySimpleSBM$nbBlocks
@@ -138,7 +182,7 @@ mySimpleSBM$nbNodes
 mySimpleSBM$nbCovariates
 ```
 
-The plot method is available as a S3 or R6 method. The default represents the network data reordered according to the memberships estimated in the SBM. The red lines separate the blocks, and the background of each block is colored with an opacity growing with the mean value of the entries of the block: in the Bernoulli model, it is the estimated probability of connection $\widehat{\alpha}_{ql}$ between the blocks $q$ and $l$.
+The plot method is available as a S3 or R6 method. The default represents the network data reordered according to the memberships estimated in the SBM. The white lines separate the blocks, labelled on the axes, and the background of each block is colored with an opacity growing with the estimated probability of connection $\widehat{\alpha}_{ql}$ between the blocks $q$ and $l$.
 
 The estimated connectivity can also be represented alone, as a graphon: each block is represented by an interval of $[0,1]$ whose length is its estimated proportion $\widehat{\pi}_q$, and the square $q \times l$ is colored according to $\widehat{\alpha}_{ql}$, with the same colors as the background of the data plot. We put the two plots side by side with the package **patchwork**.
 
@@ -148,8 +192,7 @@ plot(mySimpleSBM, type = "data", plotOptions = list(rowNames = TRUE, colNames = 
   plot(mySimpleSBM, type = "graphon")
 ```
 
-
-The parameters of the graphon can be displayed as follows: 
+The parameters can be displayed as follows:
 
 ```{r simpleSBMfit coef}
 coef(mySimpleSBM, 'block')
@@ -164,6 +207,30 @@ or plotted with `type = "parameters"`: the connectivity matrix is drawn as a hea
 plot(mySimpleSBM, type = "parameters")
 ```
 
+#### Reading the blocks
+
+The composition of the blocks, the number of trees of each clade in each block and the mean degree of the trees (the number of trees with which they share at least one fungus) are:
+
+```{r binary composition}
+degreeBinary <- rowSums(tree_tree_binary)
+kable(clusterComposition(mySimpleSBM$memberships, treeNames), caption = "Tree clusters (Bernoulli SBM)")
+kable(cladeComposition(mySimpleSBM$memberships, degreeBinary, "mean degree"), row.names = FALSE)
+```
+
+```{r binary roles, include = FALSE}
+alphaB  <- mySimpleSBM$connectParam$mean
+zB      <- mySimpleSBM$memberships
+tabB    <- table(zB, clade)
+core    <- which(diag(alphaB) >= 0.95)                      # blocks almost complete
+coreC   <- core[tabB[core, "broadleaved"] == 0][1]          # conifers of the core
+coreB   <- core[tabB[core, "conifer"] == 0][1]              # broadleaves of the core
+meanDegB <- tapply(degreeBinary, zB, mean)
+periph  <- which.min(meanDegB)
+```
+
+The binary network is very dense: `r round(100 * mean(tree_tree_binary[ut]))`% of the pairs of trees share at least one fungus. Block `r coreC` gathers `r sum(zB == coreC)` conifers, the main forest conifers of France (fir, spruce, larch, Scots, maritime and black pines, Douglas fir, cedar), and block `r coreB` gathers `r sum(zB == coreB)` broadleaved trees, among them the main forest broadleaves (oaks, beech, ash, poplars, maples, wild cherry). These two blocks form a **core**: every tree of the core shares at least one fungus with almost every other ($\widehat{\alpha}_{`r coreC` `r coreC`} =$ `r round(alphaB[coreC, coreC], 2)`, $\widehat{\alpha}_{`r coreC` `r coreB`} =$ `r round(alphaB[coreC, coreB], 2)`). At the other end, block `r periph` is a **periphery** of `r sum(zB == periph)` trees linked to almost no other tree: they share a fungus with `r round(meanDegB[periph], 1)` trees on average, against `r round(meanDegB[coreC])` for the trees of block `r coreC`. The other blocks are intermediate.
+
+A first ecological signal appears, since the two blocks of the core are each made of a single clade. The binary network, however, says little more: within the core, all the links are present, and conifers are as connected to broadleaves as to each other. This is a known drawback of projecting a bipartite network. A single generalist fungus links all of its hosts, and the honey fungus (*Armillaria mellea*), recorded on both conifers and broadleaves, is enough to link most of the core. Turning the number of shared fungi into a $0/1$ value throws most of the information away.
 
 #### About model selection and choice of the number of blocks
 
@@ -176,13 +243,10 @@ mySimpleSBM$storedModels %>% kable()
 We can then see what models are competitive in terms of model selection by checking the ICL:
 
 ```{r simpleSBM ICL}
-mySimpleSBM$storedModels %>%  ggplot() + aes(x = nbBlocks, y = ICL)  + geom_line() + geom_point(alpha = 0.5)
+mySimpleSBM$storedModels %>%  ggplot() + aes(x = nbBlocks, y = ICL)  + geom_line() + geom_point(alpha = 0.5) + geom_vline(xintercept=mySimpleSBM$nbBlocks,alpha=0.4,linetype = "dashed")
 ```
 
-The 4-block or 6-block model could have been a "reasonable" choice too, in place of the 5-block model. The user can update the current `simpleSBMfit` thanks to the `setModel`.  
-
-
- We use it to compare the clusterings obtained with 4, 5 and 6 blocks with an alluvial plot (function `plotAlluvial`): each vertical axis represents a clustering, and the stripes show how the trees move from one cluster to another. The stripes are colored according to the clusters of the first clustering, which shows how the clusters split when the number of blocks increases.
+The 4-block or 6-block model could have been a "reasonable" choice too, in place of the 5-block model. The user can update the current `SimpleSBM_fit` thanks to the `setModel` method. We use it to compare the clusterings obtained with 4, 5 and 6 blocks with an alluvial plot (function `plotAlluvial`): each vertical axis represents a clustering, and the stripes show how the trees move from one cluster to another. The stripes are colored according to the clusters of the first clustering, which shows how the clusters split when the number of blocks increases.
 
 ```{r simpleSBMfit changeModel}
 clust_5blocks <-mySimpleSBM$memberships
@@ -194,15 +258,9 @@ mySimpleSBM$setModel(5)
 plotAlluvial(list('4 blocks'=clust_4blocks,'5 blocks'=clust_5blocks,'6 blocks'=clust_6blocks))
 ```
 
-We observe that going from 4 blocks to 5 blocks roughly divides block 1 into two clusters. Similarly,  going from 5 blocks to 6 blocks, roughly divides block 4 into two smaller blocks. 
+### 2.2 Weighted interaction network: the phylogenetic signal
 
-### 2.2 Analysis of the weighted interaction network
-
-
-Instead of considering the binary network tree-tree we may consider the weighted network where the link between two trees is the number of fungi they share. 
-
-
-We plot the matrix with function `plotMyMatrix`: 
+Instead of considering the binary network tree-tree we may consider the weighted network where the link between two trees is the number of fungi they share. We plot the matrix with function `plotMyMatrix`:
 
 ```{r tree_tree network plot data}
 tree_tree <- fungusTreeNetwork$tree_tree
@@ -210,7 +268,7 @@ colnames(tree_tree) <- rownames(tree_tree) <- treeNames
 plotMyMatrix(tree_tree, dimLabels = c('tree'))
 ```
 
-Here again, we look for some latent structure of the network by adjusting a simple SBM with the function `estimateSimpleSBM`, considering a Poisson distribution on the edges. 
+Here again, we look for some latent structure of the network by adjusting a simple SBM with the function `estimateSimpleSBM`, considering a Poisson distribution on the edges.
 
 ::: {.callout-note}
 ## The Poisson SBM
@@ -224,32 +282,24 @@ with $\lambda_{ql} = \lambda_{lq}$ the mean number of fungi shared by a tree of 
 
 ```{r simpleSBM Poisson}
 #| eval: !expr exists("runFits") && runFits
-mySimpleSBMPoisson <- tree_tree %>% 
+mySimpleSBMPoisson <- tree_tree %>%
   estimateSimpleSBM("poisson", dimLabels = 'tree', estimOptions = list(verbosity = 0, plot = FALSE))
 ```
 
-Once fitted, the user can manipulate the fitted model by accessing the various fields and methods enjoyed by the class `simpleSBMfit`. Most important fields and methods are recalled to the user via the `show` method:
-
-
-```{r simpleSBMfitPoisson}
-class(mySimpleSBMPoisson)
-mySimpleSBMPoisson
-```
-
-For instance, 
-
-```{r impleSBMfitPoison fields}
-mySimpleSBMPoisson$nbBlocks
-mySimpleSBMPoisson$nbNodes
-mySimpleSBMPoisson$nbCovariates
-```
-
-We now plot the matrix reordered according to the memberships estimated in the SBM, next to the corresponding graphon. The entries are now counts, represented in gray levels, and the background of each block corresponds to the estimated mean number of shared fungi $\widehat{\lambda}_{ql}$ between the blocks $q$ and $l$.
+We plot the matrix reordered according to the memberships estimated in the SBM, next to the corresponding graphon. The entries are now counts, represented in gray levels (on a log scale), and the background of each block corresponds to the estimated mean number of shared fungi $\widehat{\lambda}_{ql}$ between the blocks $q$ and $l$ (on a log scale too).
 
 ```{r simpleSBMfitPoisson plot1}
 #| fig-width: 10
 plot(mySimpleSBMPoisson, type = "data", plotOptions = list(rowNames = TRUE, colNames = TRUE)) |
   plot(mySimpleSBMPoisson, type = "graphon")
+```
+
+The parameters are plotted with `type = "parameters"`, the values in the cells being now numbers of shared fungi:
+
+```{r simpleSBMfitPoisson parameters}
+#| fig-width: 6
+#| fig-height: 5
+plot(mySimpleSBMPoisson, type = "parameters", plotOptions = list(values.digits = 1))
 ```
 
 The graphon can also be drawn as a network, in a mesoscopic view: each block is a node whose area is proportional to the block proportion $\widehat{\pi}_q$, and the mean number of shared fungi $\widehat{\lambda}_{ql}$ between two blocks is represented by an edge whose width and color grow with $\widehat{\lambda}_{ql}$, with the same colors as the graphon. The connectivity within a block, $\widehat{\lambda}_{qq}$, is represented by a loop. The layout being random, it is fixed with the option `seed`.
@@ -258,52 +308,48 @@ The graphon can also be drawn as a network, in a mesoscopic view: each block is 
 plot(mySimpleSBMPoisson, type = "meso", plotOptions = list(seed = 1))
 ```
 
-The composition of the clusters can now be scrutinized:
+#### Reading the blocks
 
 ```{r list names blocks Poisson}
+strength <- rowSums(tree_tree)
 kable(clusterComposition(mySimpleSBMPoisson$memberships, treeNames),
       caption = "Tree clusters (Poisson SBM)")
+kable(cladeComposition(mySimpleSBMPoisson$memberships, strength, "mean nb of shared fungi"), row.names = FALSE)
 ```
+
+```{r poisson roles, include = FALSE}
+lambdaP <- mySimpleSBMPoisson$connectParam$mean
+zP      <- mySimpleSBMPoisson$memberships
+tabP    <- table(zP, clade)
+pureC   <- which(tabP[, "broadleaved"] == 0)
+pureB   <- which(tabP[, "conifer"] == 0)
+mainC   <- pureC[which.max(diag(lambdaP)[pureC])]   # conifers sharing the most fungi
+mainB   <- pureB[which.max(diag(lambdaP)[pureB])]   # broadleaves sharing the most fungi
+periphP <- which.min(tapply(strength, zP, mean))
+nbPure  <- sum(tabP[, "conifer"] == 0 | tabP[, "broadleaved"] == 0)
+nbAlmostPure <- sum(apply(tabP, 1, min) <= 1)
+```
+
+`r nbPure` of the `r mySimpleSBMPoisson$nbBlocks` blocks now contain a single clade, and `r nbAlmostPure` of them contain at most one tree of the other clade. The core of the binary network splits according to the clades. The conifers of block `r mainC` share many fungi with each other ($\widehat{\lambda}_{`r mainC` `r mainC`} =$ `r round(lambdaP[mainC, mainC], 1)` fungi on average), and so do the broadleaves of block `r mainB` ($\widehat{\lambda}_{`r mainB` `r mainB`} =$ `r round(lambdaP[mainB, mainB], 1)`). Between the two clades, far fewer fungi are shared: $\widehat{\lambda}_{`r mainC` `r mainB`} =$ `r round(lambdaP[mainC, mainB], 1)`. The only clearly mixed block is the periphery (block `r periphP`), whose trees share almost nothing with anyone ($\widehat{\lambda}_{`r periphP` `r periphP`} =$ `r round(lambdaP[periphP, periphP], 2)`), so that their clade cannot be read from their connections.
+
+This is the phylogenetic signal expected for parasites: closely related hosts share defences, chemistry and tissues, so that a fungus adapted to one host can more easily infect a related one [@gilbert2007]. The SBM found it without being told the clades of the trees: changing the distribution of the edges from Bernoulli to Poisson was enough to reveal it.
 
 #### Comparison of the binary and weighted clusterings
 
-We compare the clusterings obtained on the binary network (Bernoulli SBM) and on the weighted network (Poisson SBM) with an alluvial plot, the stripes being colored according to the clusters of the Bernoulli SBM.
+We compare the clusterings obtained on the binary network (Bernoulli SBM) and on the weighted network (Poisson SBM) with an alluvial plot. To see the clades, we give them as the first clustering (`C` for conifers, `B` for broadleaved trees, the full names being too long for the boxes): the stripes are then colored according to the clade of the trees.
 
 ```{r alluvial bernoulli poisson}
-plotAlluvial(list(Bernoulli = mySimpleSBM$memberships,
+cladeShort <- factor(clade, labels = c("C", "B"))
+plotAlluvial(list(clade     = cladeShort,
+                  Bernoulli = mySimpleSBM$memberships,
                   Poisson   = mySimpleSBMPoisson$memberships))
 ```
 
-```{r most connected cluster, include = FALSE}
-# most connected cluster of the Bernoulli SBM: highest mean degree of its trees
-# (ties broken by the size of the cluster)
-degree   <- rowSums(tree_tree_binary) - diag(tree_tree_binary)
-meanDeg  <- tapply(degree, mySimpleSBM$memberships, mean)
-sizes    <- table(mySimpleSBM$memberships)
-qMax     <- as.numeric(names(meanDeg))[order(-meanDeg, -sizes)][1]
-inQ      <- mySimpleSBM$memberships == qMax
-# its split in the Poisson SBM, from the largest to the smallest part
-split    <- split(treeNames[inQ], mySimpleSBMPoisson$memberships[inQ])
-split    <- split[order(-lengths(split))]
-lambda   <- mySimpleSBMPoisson$connectParam$mean
-lambdaIn <- diag(lambda)[as.numeric(names(split))]
-```
+The blocks of the binary network are refined, and the stripes leaving each binary block sort themselves by color, that is by clade.
 
-The most connected cluster of the Bernoulli SBM is cluster `r qMax`: its `r sum(inQ)` trees share at least one fungus with `r round(meanDeg[qMax])` other trees on average (out of `r nrow(tree_tree_binary) - 1`), and the probability of connection within the cluster is $\widehat{\alpha}_{`r qMax` `r qMax`} =$ `r round(mySimpleSBM$connectParam$mean[qMax, qMax], 2)`. In the binary network, these trees are almost all connected to each other, so the network cannot distinguish them any further. The weighted network, which counts the shared fungi, reveals a finer structure: this cluster is split by the Poisson SBM into
+### 2.3 Introduction of covariates: what is left once phylogeny is accounted for?
 
-- `r length(split[[1]])` trees (Poisson cluster `r names(split)[1]`) sharing on average $\widehat{\lambda} =$ `r round(lambdaIn[1], 1)` fungi with each other: `r paste(split[[1]], collapse = ", ")`;
-- `r length(split[[2]])` trees (Poisson cluster `r names(split)[2]`) sharing fewer fungi with each other ($\widehat{\lambda} =$ `r round(lambdaIn[2], 1)`): `r paste(split[[2]], collapse = ", ")`;
-- and `r sum(lengths(split[-(1:2)]))` trees moving to other clusters: `r paste(unlist(split[-(1:2)]), collapse = ", ")`.
-
-Both main parts are made of conifers: the binary network gathers the conifers, and the weighted network separates those sharing many fungi from those sharing fewer.
-
-
-
-
-### 2.3 Introduction of covariates
-
-We have on each pair of trees 3 covariates, namely the genetic distance, the taxonomic distance and the geographic distance. 
-Each covariate has to be introduced as a  matrix: $X^k_{ij}$ corresponds to the value of the $k$-th covariate describing the couple $(i,j)$. 
+If the phylogenetic signal is so strong, it will dominate any clustering of the trees. A natural question is then: is there any structure *beyond* phylogeny? To answer it, we include the distances between trees as covariates on the edges. We have on each pair of trees 3 covariates, namely the genetic distance, the taxonomic distance and the geographic distance. Each covariate has to be introduced as a matrix: $X^k_{ij}$ corresponds to the value of the $k$-th covariate describing the couple $(i,j)$.
 
 ::: {.callout-note}
 ## The Poisson SBM with covariates on the edges
@@ -312,48 +358,63 @@ Let $x_{ij} = (X^1_{ij}, \dots, X^p_{ij})^\top \in \mathbb{R}^p$ be the vector o
  (Z_i)_{i} \text{ i.i.d.} \qquad & \mathbb{P}(Z_i = q) = \pi_q, \\
  (Y_{ij})_{i<j} \text{ indep.} \mid (Z_i)_{i} \qquad & Y_{ij} \mid Z_i = q, Z_j = l \sim \mathcal{P}\left(\lambda_{ql} \exp(x_{ij}^\top \beta)\right).
 \end{align*}
-The blocks now capture the structure of the network which is not explained by the covariates.
+That is, $\log \mathbb{E}[Y_{ij}] = \log \lambda_{ql} + x_{ij}^\top \beta$: a Poisson regression on the covariates, in which the intercept depends on the blocks [@mariadassou2010]. The blocks now capture the structure of the network which is not explained by the covariates.
 :::
 
 ```{r covar SBM}
 #| eval: !expr exists("runFits") && runFits
-mySimpleSBMCov<- 
-  tree_tree %>% 
+mySimpleSBMCov<-
+  tree_tree %>%
   estimateSimpleSBM(
-    model = 'poisson', 
-    directed = FALSE, 
+    model = 'poisson',
+    directed = FALSE,
     dimLabels = 'tree',
-    covariates  = fungusTreeNetwork$covar_tree, 
+    covariates  = fungusTreeNetwork$covar_tree,
     estimOptions = list(verbosity = 0, plot = FALSE, nbCores = 2)
   )
 ```
 
-- We select the best number of clusters (with respect to the ICL criteria)
+We can now extract the parameters of interest, namely the number of blocks, ($\lambda$, $\pi$), the clustering of the nodes and the effects $\beta$ of the covariates:
 
-```{r select SBM covar, echo=TRUE, eval = TRUE}
+```{r extract param SBM poisson covar}
 mySimpleSBMCov$nbBlocks
-``` 
-
-- We can now extract the parameters of interest, namely ($\lambda$, $\pi$) and the clustering of the nodes. 
-```{r extract param SBM poisson covar, echo=TRUE, eval = TRUE}
 mySimpleSBMCov$connectParam
 mySimpleSBMCov$blockProp
 mySimpleSBMCov$memberships
-mySimpleSBMCov$covarParam
+coef(mySimpleSBMCov, 'covariates')
 ```
 
-The connectivities $\widehat{\lambda}_{ql}$ represent the residual structure of the network, which is not explained by the covariates. They can be plotted with `type = "parameters"`:
+```{r covariates effects, include = FALSE}
+beta <- setNames(as.vector(mySimpleSBMCov$covarParam), names(fungusTreeNetwork$covar_tree))
+taxo <- fungusTreeNetwork$covar_tree$taxonomic_dist
+taxoGenus <- min(taxo[ut][taxo[ut] > 0])     # two trees of the same genus
+genetic <- fungusTreeNetwork$covar_tree$genetic_dist
+```
+
+The effect of a covariate is read on $\exp(\beta_k)$, which multiplies the expected number of shared fungi when the covariate increases by $1$. The taxonomic distance has by far the strongest effect ($\widehat{\beta}_{\text{tax}} =$ `r round(beta["taxonomic_dist"], 2)`): going from two trees of the same genus (distance `r taxoGenus`) to a conifer and a broadleaved tree (distance $1$) divides the expected number of shared fungi by about `r round(1 / exp(beta["taxonomic_dist"] * (1 - taxoGenus)))`. The geographic distance has a smaller effect ($\widehat{\beta}_{\text{geo}} =$ `r round(beta["geographic_dist"], 2)`): two trees at the largest geographic distance share `r round(100 * (1 - exp(beta["geographic_dist"])))`% fewer fungi than two trees at distance $0$, since a fungus can only infect trees growing where it lives. The genetic distance is very close to $0$ for most pairs of trees (median `r round(median(genetic[ut]), 3)`), and its coefficient (`r round(beta["genetic_dist"], 2)`) has little effect once the taxonomy is in the model.
+
+The connectivities $\widehat{\lambda}_{ql}$ are the expected numbers of shared fungi for covariates equal to $0$: only their relative values should be read. They represent the residual structure of the network, which is not explained by the covariates, and are plotted with `type = "parameters"`:
 
 ```{r simpleSBMfitPoisson covar parameters}
 #| fig-width: 6
 #| fig-height: 5
-plot(mySimpleSBMCov, type = "parameters", plotOptions = list(values = FALSE))
+plot(mySimpleSBMCov, type = "parameters", plotOptions = list(values.digits = 1))
 ```
 
-
-```{r simpleSBMfitPoisson covar coef}
-coef(mySimpleSBMCov, 'covariates')
+```{r covariates composition}
+kable(clusterComposition(mySimpleSBMCov$memberships, treeNames),
+      caption = "Tree clusters (Poisson SBM with covariates)")
+kable(cladeComposition(mySimpleSBMCov$memberships, rowSums(B), "mean nb of fungi"), row.names = FALSE)
 ```
+
+```{r covariates roles, include = FALSE}
+zC   <- mySimpleSBMCov$memberships
+tabC <- table(zC, clade)
+nbMixed <- sum(apply(tabC, 1, min) > 0)
+fungiC  <- round(tapply(rowSums(B), zC, mean))
+```
+
+The blocks are very different from the previous ones: `r nbMixed` of the `r mySimpleSBMCov$nbBlocks` blocks now mix conifers and broadleaves. Once the effect of taxonomy is removed, the two clades no longer need to be separated. The structure left is a gradient: $\widehat{\lambda}$ decreases from the top-left to the bottom-right corner, and the blocks are ordered by the number of fungi their trees host (`r paste(fungiC, collapse = ", ")` on average). The main forest trees of France, conifers and broadleaves alike, are in the first block, and the trees of the periphery are those of little importance for forestry. A tree species that is common, widely planted and economically important is more surveyed and has more chances to have many parasites recorded; it is also likely to host a richer fungal community, since its large range exposes it to more fungi. With these data, the two explanations cannot be distinguished. The covariates separated the part of the structure explained by the phylogeny (in $\beta$) from the residual structure (in the blocks).
 
 S3 methods are also available for fit and prediction (results hidden here)
 
@@ -362,20 +423,19 @@ S3 methods are also available for fit and prediction (results hidden here)
 #predict(mySimpleSBMCov)
 #predict(mySimpleSBMCov, fungusTreeNetwork$covar_tree)
 ```
- 
-  
-## 3. Analysis of the tree/fungi data
 
+## 3. Analysis of the tree/fungi data: which fungi make the structure?
 
-We now analyze the bipartite tree/fungi interactions. The incidence matrix `fungus_tree` has the fungi in rows and the trees in columns. To get a wide plot, we put the trees in rows and the fungi in columns by transposing it: the bipartite SBM treats rows and columns in the same way, so this does not change the model. The incidence matrix can be plotted with the function `plotMyMatrix`:
+The projections (tree-tree matrices) discard the fungi themselves. We now analyze the bipartite tree/fungi interactions. The incidence matrix `fungus_tree` has the fungi in rows and the trees in columns. To get a wide plot, we put the trees in rows and the fungi in columns by transposing it: the bipartite SBM treats rows and columns in the same way, so this does not change the model. The incidence matrix can be plotted with the function `plotMyMatrix`:
 
 ```{r plot incidence}
+#| fig-width: 8
+#| fig-height: 3.5
 tree_fungus <- t(fungusTreeNetwork$fungus_tree)
 rownames(tree_fungus) <- treeNames
 colnames(tree_fungus) <- fungusNames
-plotMyMatrix(tree_fungus, dimLabels = c(row = 'tree', col = 'fungis'))
+plotMyMatrix(tree_fungus, dimLabels = c(row = 'tree', col = 'fungus'))
 ```
-
 
 ::: {.callout-note}
 ## The bipartite SBM
@@ -385,22 +445,21 @@ The $n_1$ trees (in rows) are divided into $Q_1$ blocks with proportions $\pi^1$
  (Z^2_j)_{j} \text{ i.i.d.}, \text{ indep. of } (Z^1_i)_{i} \qquad & \mathbb{P}(Z^2_j = r) = \pi^2_r, \\
  (Y_{ij})_{i,j} \text{ indep.} \mid (Z^1_i)_{i}, (Z^2_j)_{j} \qquad & Y_{ij} \mid Z^1_i = q, Z^2_j = r \sim \mathcal{B}ern(\alpha_{qr}),
 \end{align*}
-with $\alpha_{qr}$ the probability that a fungus of block $r$ is observed on a tree of block $q$.
+with $\alpha_{qr}$ the probability that a fungus of block $r$ is observed on a tree of block $q$. The matrix $\alpha$ is now rectangular, and the ICL explores the pairs $(Q_1, Q_2)$.
 :::
 
 The model is fitted with the function `estimateBipartiteSBM`:
 
 ```{r tree_fungi_bipartite network}
 #| eval: !expr exists("runFits") && runFits
-myBipartiteSBM <- 
-  tree_fungus %>% 
-  estimateBipartiteSBM(model = 'bernoulli', dimLabels = c('tree', 'fungis'), estimOptions = list(verbosity = 0, plot = FALSE))
+myBipartiteSBM <-
+  tree_fungus %>%
+  estimateBipartiteSBM(model = 'bernoulli', dimLabels = c('tree', 'fungus'), estimOptions = list(verbosity = 0, plot = FALSE))
 ```
 
 ```{r bipartite.sbm fields}
 myBipartiteSBM$nbNodes
 myBipartiteSBM$nbBlocks
-myBipartiteSBM$connectParam
 coef(myBipartiteSBM, 'block')
 coef(myBipartiteSBM, 'connectivity')
 ```
@@ -413,7 +472,7 @@ These parameters can be plotted with `type = "parameters"`: the probabilities of
 plot(myBipartiteSBM, type = "parameters")
 ```
 
-We can now plot the reorganized matrix (top). The row blocks (trees) and the column blocks (fungi) are separated by the red lines, the background of each block representing the estimated probability of connection $\widehat{\alpha}_{qr}$ between the tree block $q$ and the fungus block $r$. As in the simple case, the estimated connectivity can be represented as a graphon (bottom), the row and column blocks being sized by their estimated proportions. The plots being wide, we put them one above the other with **patchwork**.
+We can now plot the reorganized matrix (top), the blocks being labelled as in the parameters plot, and the graphon (bottom), the row and column blocks being sized by their estimated proportions. The plots being wide, we put them one above the other with **patchwork**.
 
 ```{r plot bipartite}
 #| fig-width: 8
@@ -429,20 +488,79 @@ In the mesoscopic view of a bipartite SBM, the blocks of trees (on top) and the 
 plot(myBipartiteSBM, type = "meso")
 ```
 
-The clusters of trees are:
+#### Reading the blocks
+
+The clusters of trees, with the number of trees of each clade and their mean number of fungi, are:
 
 ```{r list names blocks tree Bipartite}
-kable(clusterComposition(myBipartiteSBM$memberships$tree, rownames(tree_fungus)),
-      caption = "Tree clusters (bipartite SBM)")
+zT <- myBipartiteSBM$memberships$tree
+kable(clusterComposition(zT, treeNames), caption = "Tree clusters (bipartite SBM)")
+kable(cladeComposition(zT, rowSums(tree_fungus), "mean nb of fungi"), row.names = FALSE)
 ```
 
-and the clusters of fungi are:
+For the clusters of fungi, we give the mean number of trees on which their fungi were recorded and the share of these trees which are conifers:
 
-```{r list names blocks fungis Bipartite}
-kable(clusterComposition(myBipartiteSBM$memberships$fungis, colnames(tree_fungus)),
-      caption = "Fungus clusters (bipartite SBM)")
+```{r list names blocks fungi Bipartite}
+zF <- myBipartiteSBM$memberships$fungus
+kable(clusterComposition(zF, fungusNames), caption = "Fungus clusters (bipartite SBM)")
+fungusBlocks <- data.frame(
+  block = sort(unique(zF)),
+  fungi = as.vector(table(zF)),
+  `mean nb of trees` = as.vector(round(tapply(colSums(tree_fungus), zF, mean), 1)),
+  `share of conifer hosts` = sapply(sort(unique(zF)), function(r)
+    round(sum(tree_fungus[clade == "conifer", zF == r]) / sum(tree_fungus[, zF == r]), 2)),
+  check.names = FALSE)
+kable(fungusBlocks)
 ```
 
+```{r bipartite roles, include = FALSE}
+alphaBip <- myBipartiteSBM$connectParam$mean
+tabT  <- table(zT, clade)
+treesC <- which(tabT[, "broadleaved"] == 0)                         # conifer blocks
+treesB <- which(tabT[, "conifer"] == 0)                             # broadleaf blocks
+treesM <- which(apply(tabT, 1, min) > 0)                            # mixed block
+fungiT <- tapply(rowSums(tree_fungus), zT, mean)
+treesC <- treesC[order(-fungiT[treesC])]                            # richest first
+share  <- fungusBlocks$`share of conifer hosts`
+degF   <- fungusBlocks$`mean nb of trees`
+fungiC <- which(share > 0.8); fungiC <- fungiC[order(-degF[fungiC])] # generalists, specialists of conifers
+fungiB <- which(share < 0.2)                                         # broadleaf fungi
+fungiX <- which(share >= 0.2 & share <= 0.8)                         # fungi of both clades
+a <- function(q, r) round(alphaBip[q, r], 2)
+# links of the broadleaved trees of the mixed block with the specialists of each clade
+mixedB <- zT == treesM & clade == "broadleaved"
+linksBB <- sum(tree_fungus[mixedB, zF %in% fungiB])
+linksBC <- sum(tree_fungus[mixedB, zF == fungiC[2]])
+```
+
+The tree blocks separate the two clades (blocks `r paste(treesC, collapse = " and ")` are made of conifers, block `r paste(treesB, collapse = ", ")` of broadleaves) and, within each clade, the main forest trees from the others. Block `r treesM` is the exception: it gathers trees of both clades which have very few recorded fungi (`r round(fungiT[treesM], 1)` on average). The fungus blocks combine the clade of their hosts with their degree of specialization: fungus block `r fungiC[1]` gathers the `r fungusBlocks$fungi[fungiC[1]]` generalist parasites of conifers (found on `r degF[fungiC[1]]` trees on average), block `r fungiC[2]` the `r fungusBlocks$fungi[fungiC[2]]` conifer specialists, block `r fungiX` `r fungusBlocks$fungi[fungiX]` generalists of both clades and block `r fungiB` the `r fungusBlocks$fungi[fungiB]` broadleaf specialists. The matrix $\widehat{\alpha}$ combines several structures, which the model did not have to be told about:
+
+- **Modularity.** The conifer fungi (blocks `r paste(fungiC, collapse = " and ")`) are almost never found on the broadleaves of block `r treesB` ($\widehat{\alpha}_{`r treesB` `r fungiC[1]`} =$ `r a(treesB, fungiC[1])` and $\widehat{\alpha}_{`r treesB` `r fungiC[2]`} =$ `r a(treesB, fungiC[2])`), and the broadleaf fungi (block `r fungiB`) almost never on conifers ($\widehat{\alpha}_{`r treesC[1]` `r fungiB`} =$ `r a(treesC[1], fungiB)` and $\widehat{\alpha}_{`r treesC[2]` `r fungiB`} =$ `r a(treesC[2], fungiB)`). The network is split into two modules, one for each clade, as expected from the phylogenetic signal of the weighted network.
+- **Connectors.** The few generalists of fungus block `r fungiX` are found in both modules. They are the ones that made the core of the binary projection complete. Epidemiologically, they are the fungi through which a pathogen pressure can be shared between conifer and broadleaf stands.
+- **Nestedness.** Within the conifer module, the trees of block `r treesC[1]` host the generalists and many specialists ($\widehat{\alpha}_{`r treesC[1]` `r fungiC[2]`} =$ `r a(treesC[1], fungiC[2])`), those of block `r treesC[2]` host the generalists but few specialists ($\widehat{\alpha}_{`r treesC[2]` `r fungiC[2]`} =$ `r a(treesC[2], fungiC[2])`): the specialists of the poorer trees tend to be a subset of those of the richer ones.
+
+Block `r treesM` is the only block mixing conifers and broadleaves, like the periphery of the tree-tree networks, and for the same reason. In the SBM, the block of a tree fixes its probability of connection with each block of fungi, and therefore its expected number of fungi. A broadleaved tree with only $2$ recorded fungi is poorly explained by the block of the main broadleaves, which predicts many more, and better explained by the block where all the probabilities of connection are low. Yet the few links of these trees still follow their clade: the broadleaved trees of block `r treesM` have `r linksBB` links with broadleaf specialists and `r linksBC` with conifer specialists. With so few links per tree, the SBM groups them by their low number of fungi rather than by the fungi they host.
+
+## 4. Following the trees from one model to the next
+
+Each model produced its own blocks, numbered in its own way. The alluvial plot compares them: each model is a vertical axis, stacking its blocks, and each tree is a stripe going from its block in one model to its block in the next one. The clade is given as the first axis, so that the stripes are colored by clade: Yet their few links still follow their clade: the broadleaved trees of block 4 host 39 broadleaf specialists and 0 conifer specialists. With so few links per tree, however, the SBM groups them by their low number of fungi rather than by the fungi they host.
+
+```{r alluvial all models}
+#| fig-width: 8
+#| fig-height: 5
+plotAlluvial(list(clade          = cladeShort,
+                  binary         = mySimpleSBM$memberships,
+                  weighted       = mySimpleSBMPoisson$memberships,
+                  `+ covariates` = mySimpleSBMCov$memberships,
+                  bipartite      = myBipartiteSBM$memberships$tree))
+```
+
+From the binary to the weighted network, the blocks are *refined* and sorted by clade. Adding the covariates does the opposite: blocks *merge* across clades, each merge pairing a conifer block with a broadleaf block of similar richness in fungi, which is the gradient described above. Finally, the bipartite model separates the clades again, because most fungi are specific to one clade, while still separating the main trees from the others. The alluvial plot also shows what does *not* change: the periphery is the same block in the three tree-tree models, and its trees are all in the poorly connected block of the bipartite model. Blocks that persist across models are robust features of the data; blocks that appear or vanish with the model reflect the question asked.
+
+## 5. What we learned
+
+The same data set, analyzed with four variants of the SBM, told four complementary stories: a core-periphery structure in the binary projection, a phylogenetic signal in the weighted projection, an abundance or sampling gradient once phylogeny is accounted for, and a modular and nested organization, with a few connector fungi, in the bipartite network. None of these structures was specified in advance: each one was read from the estimated parameters and from the composition of the blocks. Moving from one variant to another only required changing the distribution of the interactions (Bernoulli, Poisson, Poisson with covariates) or the type of network (one or two sets of nodes).
+
+The blocks depend on the question asked: neither the clustering of the Poisson SBM nor the one with covariates is "the" right one. Choosing the network (projected or bipartite, binary or weighted) and the covariates is an ecological decision, to be made before the statistical analysis. Whenever the bipartite network is available, it should be preferred to its projections, which lose information.
 
 ## References
-
