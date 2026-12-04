@@ -1,9 +1,19 @@
 #----------------------------------------------------------------------------------
 myRepeat <- function(v,Qrow,Qcol){c(rep(v[1],Qrow),rep(v[2],Qcol))}
 #----------------------------------------------------------------------------------
+# Default colors of the plots: light grey panel, dark entries, orange blocks (the opacity growing
+# with the connectivity), white lines between the blocks, grey crosses on the missing values
+sbmPlotColors <- list(panel = "#F0F1F3", cell = "#2B2D42", block = "#FFA500", line = "white", missing = "grey55")
+sbmAlphaRange <- c(0.04, 0.75)
+#----------------------------------------------------------------------------------
 # Opacity of the block colors, growing with the value from `blockAlpha.min` to `blockAlpha.max`.
-# The values are rescaled between `limits` (by default [0, max] for non negative values, the range otherwise)
-blockAlpha <- function(m, plotOptions, limits = NULL){
+# The values are rescaled between `limits` (by default [0, max] for non negative values, the range otherwise),
+# after the transformation log(1 + x) if `logScale` (counts)
+blockAlpha <- function(m, plotOptions, limits = NULL, logScale = FALSE){
+  if (logScale) {
+    m <- log1p(pmax(m, 0))
+    if (!is.null(limits)) {limits <- log1p(pmax(limits, 0))}
+  }
   if (is.null(limits)) {limits <- if (all(m >= 0, na.rm = TRUE)) c(0, max(m, na.rm = TRUE)) else range(m, na.rm = TRUE)}
   intensity <- (pmin(pmax(m, limits[1]), limits[2]) - limits[1]) / diff(limits)
   intensity[!is.finite(intensity)] <- 0
@@ -14,116 +24,177 @@ blendWhite <- function(col, a){
   grDevices::rgb(t(255 - a * (255 - grDevices::col2rgb(col))), maxColorValue = 255)
 }
 #----------------------------------------------------------------------------------
+# Options of the matrix plots (simple, bipartite, multiplex and multipartite networks)
+matrixOptions <- function(){
+  list(
+    line.color = sbmPlotColors$line,
+    line.width = NULL,
+    legend = FALSE,
+    legend.title = FALSE,
+    legend.position = 'bottom',
+    names.size = NULL,
+    title = NULL,
+    blockBackground = TRUE,
+    graphonColors = FALSE,
+    block.color = sbmPlotColors$block,
+    blockAlpha.min = sbmAlphaRange[1],
+    blockAlpha.max = sbmAlphaRange[2],
+    blockScale = NULL,
+    limits = NULL,
+    blockLabels = TRUE,
+    vertex.label.name = NULL,
+    panel.color = sbmPlotColors$panel,
+    cell.color = sbmPlotColors$cell,
+    cell.size = NULL,
+    missing.color = sbmPlotColors$missing
+  )
+}
+# kind of the entries of a list of matrices: 'binary', 'counts' (non negative integers) or 'continuous'
+valuesKind <- function(listMat){
+  v <- unlist(listMat)
+  v <- v[!is.na(v)]
+  if (all(v %in% c(0, 1))) 'binary' else if (all(v >= 0 & v == round(v))) 'counts' else 'continuous'
+}
+# blocks of a sorted clustering: first and last positions, and labels
+blockBounds <- function(cl){
+  tab <- table(cl)
+  end <- as.vector(cumsum(tab))
+  list(start = c(1, head(end, -1) + 1), end = end, id = names(tab))
+}
+# one row per pair of blocks, with its value: the given connectivities (indexed by the labels of the
+# blocks, as the memberships) or, without them, the mean of the observed entries of the block
+blockValues <- function(Mat, bRow, bCol, values = NULL){
+  b <- expand.grid(k = seq_along(bRow$end), q = seq_along(bCol$end))
+  idRow <- suppressWarnings(as.integer(bRow$id))
+  idCol <- suppressWarnings(as.integer(bCol$id))
+  useValues <- !is.null(values) && !anyNA(c(idRow, idCol)) &&
+    max(idRow) <= nrow(as.matrix(values)) && max(idCol) <= ncol(as.matrix(values))
+  if (useValues) {
+    b$value <- as.matrix(values)[cbind(idRow[b$k], idCol[b$q])]
+  } else {
+    b$value <- mapply(function(k, q) {
+      mean(Mat[bRow$start[k]:bRow$end[k], bCol$start[q]:bCol$end[q]], na.rm = TRUE)
+    }, b$k, b$q)
+  }
+  b
+}
+# Entries of the matrices (melted, with the columns names_col, names_row, link and miss):
+# the links (binary), the non zero counts on a log scale, all the continuous values, or the colors
+# of the graphon (graphonColors); the missing values are white with a cross
+addCells <- function(g, melted, kind, currentOptions, nMax, legendName = 'Link'){
+  size <- currentOptions$cell.size
+  # small gaps between the links of small binary matrices
+  if (is.null(size)) {size <- if (kind == 'binary' && !currentOptions$graphonColors && nMax <= 100) 0.88 else 1}
+  obs <- melted[!is.na(melted$link), ]
+  # links of the binary networks drawn with networks of counts or continuous values (multipartite)
+  if (kind != 'binary' && !is.null(melted$binaryNet) && any(melted$binaryNet)) {
+    links <- obs[obs$binaryNet & obs$link == 1, ]
+    obs <- obs[!obs$binaryNet, ]
+    g <- g + geom_tile(data = links, fill = currentOptions$cell.color,
+                       width = if (is.null(currentOptions$cell.size)) 1 else currentOptions$cell.size,
+                       height = if (is.null(currentOptions$cell.size)) 1 else currentOptions$cell.size)
+  }
+  if (currentOptions$graphonColors && kind != 'binary') {
+    u <- range(obs$link)
+    limits <- if (u[1] >= 0) c(0, u[2]) else u
+    g <- g + geom_tile(data = obs, aes(fill = .data$link), width = 1, height = 1) +
+      scale_fill_gradient(low  = blendWhite(currentOptions$block.color, currentOptions$blockAlpha.min),
+                          high = blendWhite(currentOptions$block.color, currentOptions$blockAlpha.max),
+                          limits = limits, name = legendName)
+  } else if (kind == 'binary') {
+    obs <- obs[obs$link == 1, ]
+    g <- g + geom_tile(data = obs, aes(fill = 'link'), width = size, height = size) +
+      scale_fill_manual(values = c(link = currentOptions$cell.color), name = NULL)
+  } else if (kind == 'counts') {
+    obs <- obs[obs$link > 0, ]
+    g <- g + geom_tile(data = obs, aes(fill = .data$link), width = size, height = size) +
+      scale_fill_gradient(low = 'grey75', high = currentOptions$cell.color, trans = 'log10', name = legendName)
+  } else {
+    g <- g + geom_tile(data = obs, aes(fill = .data$link), width = size, height = size) +
+      scale_fill_gradient(low = 'grey92', high = currentOptions$cell.color, name = legendName)
+  }
+  miss <- melted[melted$miss, ]
+  if (nrow(miss) > 0) {
+    g <- g + geom_tile(data = miss, fill = 'white', width = size, height = size) +
+      geom_point(data = miss, aes(colour = 'missing'), shape = 4, size = min(1.2, 40 / nMax), stroke = 0.4) +
+      scale_colour_manual(values = c(missing = currentOptions$missing.color), name = NULL)
+  }
+  g
+}
+# connectivity matrices of the networks of a fit, NULL if not available (the network is not fitted)
+fittedMeans <- function(getMeans, nbNet){
+  means <- tryCatch(getMeans(), error = function(e) NULL)
+  if (length(means) != nbNet || any(vapply(means, is.null, logical(1)))) NULL else means
+}
+# theme of the matrix plots
+matrixTheme <- function(currentOptions){
+  theme(axis.ticks = element_blank(), panel.grid = element_blank(),
+        panel.background = element_rect(fill = currentOptions$panel.color, colour = NA),
+        panel.border = element_blank(),
+        axis.text = element_text(face = 'bold', colour = 'grey20'),
+        plot.title = element_text(hjust = 0.5))
+}
+#----------------------------------------------------------------------------------
 #' @importFrom rlang .data
 #' @importFrom utils head modifyList
 #' @importFrom prodlim row.match
 #' @importFrom reshape2 melt
 #----------------------------------------------------------------------------------
-plotMatrix = function(Mat, dimLabels, clustering = NULL, plotOptions = list()){
+# Matrix of a simple or bipartite network, reordered by the clustering if any
+#   blockMeans : connectivity of the blocks (fitted or simulated), giving the opacity of the background of
+#                the blocks; NULL: the mean of the observed entries of each block
+#----------------------------------------------------------------------------------
+plotMatrix = function(Mat, dimLabels, clustering = NULL, plotOptions = list(), blockMeans = NULL){
 
-
-
-  ###############################################
-  # Core plotting options ----------------------------------------------------
-  # `blockBackground` (default TRUE) adds a background to each block (row/col
-  # groups defined by `clustering`), colored with `block.color`. Opacity grows with
-  # the average value of `Mat` inside the block, from `blockAlpha.min` to `blockAlpha.max`.
-  # Without clustering, the blocks have no meaning and no background is drawn.
-  currentOptions = list(
-    line.color = 'red',
-    legend = FALSE,
-    rowNames = FALSE,
-    colNames = FALSE,
-    names.size = NULL,
-    title = NULL,
-    blockBackground = TRUE,
-    graphonColors = FALSE,
-    block.color = 'red',
-    blockAlpha.min = 0.1,
-    blockAlpha.max = 0.6,
-    legend.title = FALSE,
-    legend.position = 'bottom'
-  )
-  # Overwrite defaults with any user-supplied options
+  # `blockBackground` (default TRUE) adds a background to each block (row/col groups defined by
+  # `clustering`), colored with `block.color`, its opacity growing with the connectivity of the block
+  # from `blockAlpha.min` to `blockAlpha.max`. Without clustering, the blocks have no meaning and no
+  # background is drawn.
+  currentOptions <- c(matrixOptions(), list(rowNames = FALSE, colNames = FALSE))
   currentOptions[names(plotOptions)] <- plotOptions
-  ################################################
 
   n1 <- dim(Mat)[1]
   n2 <- dim(Mat)[2]
 
   if (length(dimLabels) == 1){dimLabels = rep(dimLabels,2); names(dimLabels)  =c('row','col')}
   if (is.null(names(dimLabels))){names(dimLabels) = c('row','col')}
-
-
+  # simple network: the diagonal (self-loops) is not part of the model, its missing values are not shown
+  simple <- n1 == n2 && identical(unname(dimLabels[1]), unname(dimLabels[2]))
 
   if (is.null(rownames(Mat))){rownames(Mat) = as.factor(1:n1)}
   if (is.null(colnames(Mat))){colnames(Mat) = as.factor(1:n2)}
-
-
-  rowFG <- dimLabels[1]
-  colFG <- dimLabels[2]
-
   if ((!currentOptions$rowNames)){rownames(Mat)= 1:n1}
   if ((!currentOptions$colNames)){colnames(Mat)= 1:n2}
 
-  u <- range(c(Mat), na.rm = TRUE)
-
-  binary = FALSE
-  val <- sort(unique(c(Mat)))
-  if (setequal(val ,c(0,1))) {binary = TRUE}
+  kind <- valuesKind(Mat)
+  logScale <- if (is.null(currentOptions$blockScale)) kind == 'counts' else currentOptions$blockScale == 'log'
+  missing <- is.na(Mat)
+  if (simple) {diag(missing) <- FALSE}
 
   if (!is.null(clustering)) {
-    l <- length(clustering)
-    if (l == 1) {
-      oRow <- oCol <- order(clustering$row)
-      uRow <- cumsum(table(clustering$row)) + 0.5
-      uRow <- uRow[-length(uRow)]
-      sepRow <- as.data.frame(uRow)
-      sepCol <- sepRow
-    }
-    if (l == 2) {
-      oRow <- order(clustering$row)
-      oCol <- order(clustering$col)
-      uRow <- cumsum(table(clustering$row)) + 0.5
-      uRow <- uRow[-length(uRow)]
-      sepRow <- as.data.frame(uRow)
-      uCol <- cumsum(table(clustering$col)) + 0.5
-      uCol <- uCol[-length(uCol)]
-      sepCol <- as.data.frame(uCol)
-    }
-    Mat <- Mat[oRow,oCol]
-    names(sepCol) = names(sepRow) = 'sep'
-    sepRow = n1 - sepRow
-
-    if (currentOptions$blockBackground) {
-      clRow <- clustering$row[oRow]
-      clCol <- (if (l == 2) clustering$col else clustering$row)[oCol]
-      endRow <- as.vector(cumsum(table(clRow))); startRow <- c(1, head(endRow, -1) + 1)
-      endCol <- as.vector(cumsum(table(clCol))); startCol <- c(1, head(endCol, -1) + 1)
-      blocks <- expand.grid(k = seq_along(endRow), q = seq_along(endCol))
-      blocks$mean <- mapply(function(k, q) {
-        mean(Mat[startRow[k]:endRow[k], startCol[q]:endCol[q]], na.rm = TRUE)
-      }, blocks$k, blocks$q)
-      # discrete axes: column j sits at x = j, row i at y = n1 - i + 1
-      blocks$xmin <- startCol[blocks$q] - 0.5
-      blocks$xmax <- endCol[blocks$q] + 0.5
-      blocks$ymin <- n1 - endRow[blocks$k] + 0.5
-      blocks$ymax <- n1 - startRow[blocks$k] + 1.5
-      m <- blocks$mean
-      blocks$alpha <- blockAlpha(blocks$mean, currentOptions)
-    }
+    clRow <- clustering$row
+    clCol <- if (length(clustering) == 2) clustering$col else clustering$row
+    oRow <- order(clRow)
+    oCol <- order(clCol)
+    Mat <- Mat[oRow, oCol, drop = FALSE]
+    missing <- missing[oRow, oCol, drop = FALSE]
+    bRow <- blockBounds(clRow[oRow])
+    bCol <- blockBounds(clCol[oCol])
   }
   withBackground <- !is.null(clustering) && currentOptions$blockBackground
-  if(is.null(currentOptions$line.width)){currentOptions$line.width = mean(dim(Mat))/300}
-
-
-
-  FGRow <- rep(dimLabels[1], times = n1)
-  FGCol <- rep(dimLabels[2], times = n2)
+  if (withBackground) {
+    blocks <- blockValues(Mat, bRow, bCol, blockMeans)
+    # discrete axes: column j sits at x = j, row i at y = n1 - i + 1
+    blocks$xmin <- bCol$start[blocks$q] - 0.5
+    blocks$xmax <- bCol$end[blocks$q] + 0.5
+    blocks$ymin <- n1 - bRow$end[blocks$k] + 0.5
+    blocks$ymax <- n1 - bRow$start[blocks$k] + 1.5
+    blocks$alpha <- blockAlpha(blocks$value, currentOptions, currentOptions$limits, logScale)
+  }
 
   melted_Mat <- reshape2::melt(t(Mat))
-
   names(melted_Mat) <- c('names_col','names_row','link')
+  melted_Mat$miss <- c(t(missing))
   if(is.numeric(melted_Mat$names_col)){melted_Mat$names_col <- as.character(melted_Mat$names_col)}
   if(is.numeric(melted_Mat$names_row)){melted_Mat$names_row <- as.character(melted_Mat$names_row)}
   melted_Mat$index_col = rep(1:n2,n1)
@@ -133,67 +204,64 @@ plotMatrix = function(Mat, dimLabels, clustering = NULL, plotOptions = list()){
   melted_Mat$names_row <- as.factor(melted_Mat$names_row)
   melted_Mat$names_row <- factor(melted_Mat$names_row, levels = melted_Mat$names_row[melted_Mat$index_col == 1][n1:1])
 
-  melted_Mat$FG_row <- as.factor(rep(FGRow, each = n2))
-  melted_Mat$FG_col <- as.factor(rep(FGCol,  n1))
-  if (binary) { melted_Mat$link <- as.factor(melted_Mat$link)}
-
-  g <- ggplot(data = melted_Mat, aes(y = .data$names_row, x = .data$names_col, fill = .data$link))
-  # with a block background, low values are transparent so that the background shows
-  low.color <- if (withBackground) "transparent" else "white"
-  g <- g + geom_tile()
+  # the first layer sets the discrete axes; the background of the blocks is drawn under the entries
+  g <- ggplot(melted_Mat, aes(y = .data$names_row, x = .data$names_col)) + geom_blank()
   if (withBackground) {
     g <- g + geom_rect(data = blocks, inherit.aes = FALSE,
                        aes(xmin = .data$xmin, xmax = .data$xmax, ymin = .data$ymin, ymax = .data$ymax, alpha = .data$alpha),
                        fill = currentOptions$block.color) +
       scale_alpha_identity()
-    # draw the background under the tiles (added after them so the axes stay discrete)
-    g$layers <- g$layers[c(2, 1)]
   }
-  if (!binary && currentOptions$graphonColors) {
-    # same colors as the graphon (used for the expected network)
-    limitsGraphon <- if (all(Mat >= 0, na.rm = TRUE)) c(0, max(Mat, na.rm = TRUE)) else u
-    g <- g + scale_fill_gradient(low  = blendWhite(currentOptions$block.color, currentOptions$blockAlpha.min),
-                                 high = blendWhite(currentOptions$block.color, currentOptions$blockAlpha.max),
-                                 limits = limitsGraphon, na.value = "white")
-  } else if (!binary) {g <-  g +  scale_fill_gradient(low = low.color, high = "black", limits = u,na.value = "white")}
-  if (binary) {g <- g + scale_fill_manual(breaks = c("0", "1"),values = c(low.color, "black"),na.value = "white")}
-  g <- g  +  scale_x_discrete(drop = FALSE, expand = c(0, 0)) + scale_y_discrete(drop = FALSE, expand = c(0, 0))
+  g <- addCells(g, melted_Mat, kind, currentOptions, max(n1, n2))
+
+  # axes: the names of the nodes, or the labels of the blocks at their centers
+  xBreaks <- yBreaks <- NULL
+  if (!is.null(clustering) && currentOptions$blockLabels) {
+    prefix <- if (simple) rep(blockPrefixes(dimLabels[1], currentOptions$vertex.label.name), 2) else
+      blockPrefixes(unname(dimLabels), currentOptions$vertex.label.name)
+    if (!simple && is.null(currentOptions$vertex.label.name) && prefix[1] == prefix[2]) {prefix <- c('R', 'C')}
+    if (!currentOptions$colNames) {
+      xBreaks <- levels(melted_Mat$names_col)[floor((bCol$start + bCol$end) / 2)]
+      xLabels <- paste0(prefix[2], bCol$id)
+    }
+    if (!currentOptions$rowNames) {
+      yBreaks <- levels(melted_Mat$names_row)[n1 - floor((bRow$start + bRow$end) / 2) + 1]
+      yLabels <- paste0(prefix[1], bRow$id)
+    }
+  }
+  g <- g + if (is.null(xBreaks)) scale_x_discrete(drop = FALSE, expand = c(0, 0)) else
+    scale_x_discrete(drop = FALSE, expand = c(0, 0), breaks = xBreaks, labels = xLabels)
+  g <- g + if (is.null(yBreaks)) scale_y_discrete(drop = FALSE, expand = c(0, 0)) else
+    scale_y_discrete(drop = FALSE, expand = c(0, 0), breaks = yBreaks, labels = yLabels)
+
   # size of the names: by default, small enough for the names not to overlap on a
   # 5 inches plot (rows and columns have the same width since aspect.ratio = n1/n2)
   names.size <- currentOptions$names.size
   if (is.null(names.size)) {names.size <- min(9, 250 / max(n1, n2))}
-  if (!currentOptions$colNames){
-    g <- g + theme(axis.text.x = element_blank())
-  }else{
+  g <- g + matrixTheme(currentOptions)
+  if (currentOptions$colNames){
     # vertical names, ending at the axis and centered on their column
-    g <- g + theme(axis.text.x = element_text(angle = 90, hjust = 1, vjust = 0.5, size = names.size))
-  }
-  if (!currentOptions$rowNames){
-    g <- g + theme(axis.text.y = element_blank())
-  }else{
-    g <- g + theme(axis.text.y = element_text(size = names.size))
-  }
+    g <- g + theme(axis.text.x = element_text(angle = 90, hjust = 1, vjust = 0.5, size = names.size, face = 'plain'))
+  } else if (is.null(xBreaks)) {g <- g + theme(axis.text.x = element_blank())}
+  if (currentOptions$rowNames){
+    g <- g + theme(axis.text.y = element_text(size = names.size, face = 'plain'))
+  } else if (is.null(yBreaks)) {g <- g + theme(axis.text.y = element_blank())}
 
   # the labels of the dimensions are the axis titles
-  g <- g +  labs(x = colFG, y = rowFG) +
-    theme(aspect.ratio = n1/n2, axis.ticks = element_blank(), panel.grid = element_blank(),
-          panel.background = element_rect(fill = "white"),
-          panel.border = element_rect(fill = NA, colour = "grey30", linewidth = 0.3),
-          plot.title = element_text(hjust = 0.5))
+  g <- g + labs(x = dimLabels[2], y = dimLabels[1]) + theme(aspect.ratio = n1/n2)
   if (!currentOptions$legend){g <- g +theme(legend.position = 'none')}else{
     g <- g +theme(legend.position = currentOptions$legend.position)
     if(!currentOptions$legend.title){g <- g+ theme(legend.title = element_blank())}}
 
-
-
-
   if (!is.null(clustering)) {
-    g <- g + geom_vline(data = sepCol,mapping = aes(xintercept = .data$sep),linewidth = currentOptions$line.width, col=currentOptions$line.color)
-    g <- g + geom_hline(data = sepRow + 1,mapping = aes(yintercept = .data$sep),linewidth = currentOptions$line.width, col=currentOptions$line.color)
+    lineWidth <- if (is.null(currentOptions$line.width)) 0.8 else currentOptions$line.width
+    sepCol <- data.frame(sep = head(bCol$end, -1) + 0.5)
+    sepRow <- data.frame(sep = n1 - head(bRow$end, -1) + 0.5)
+    g <- g + geom_vline(data = sepCol, mapping = aes(xintercept = .data$sep), linewidth = lineWidth, col = currentOptions$line.color)
+    g <- g + geom_hline(data = sepRow, mapping = aes(yintercept = .data$sep), linewidth = lineWidth, col = currentOptions$line.color)
   }
   if (!is.null(currentOptions$title)){g <- g + ggtitle(currentOptions$title) }
   g
-  #if (!is.null(fileNameSave)) { ggsave(fileNameSave, width = 20, height = 20, units = "cm") }else{g}
 }
 ##################################################################################
 #----------------------------------------------------------------------------------
@@ -204,15 +272,15 @@ plotMatrix = function(Mat, dimLabels, clustering = NULL, plotOptions = list()){
 plotGraphon = function(thetaMean, pi, nbNodes, dimLabels, plotOptions = list()){
 
   currentOptions = list(
-    line.color = 'red',
+    line.color = sbmPlotColors$line,
     line.width = NULL,
     legend = FALSE,
     legend.title = FALSE,
     legend.position = 'bottom',
     title = NULL,
-    block.color = 'red',
-    blockAlpha.min = 0.1,
-    blockAlpha.max = 0.6,
+    block.color = sbmPlotColors$block,
+    blockAlpha.min = sbmAlphaRange[1],
+    blockAlpha.max = sbmAlphaRange[2],
     limits = NULL
   )
   currentOptions[names(plotOptions)] <- plotOptions
@@ -220,7 +288,7 @@ plotGraphon = function(thetaMean, pi, nbNodes, dimLabels, plotOptions = list()){
   if (!is.list(pi)) {pi <- list(pi, pi)}
   nbNodes <- rep_len(nbNodes, 2)
   dimLabels <- rep_len(dimLabels, 2)
-  if (is.null(currentOptions$line.width)) {currentOptions$line.width = mean(nbNodes)/300}
+  if (is.null(currentOptions$line.width)) {currentOptions$line.width = 0.8}
 
   # block 1 in the top left corner, as in plotMatrix
   endRow <- nbNodes[1] * cumsum(pi[[1]]); startRow <- c(0, head(endRow, -1))
@@ -274,11 +342,19 @@ plotGraphon = function(thetaMean, pi, nbNodes, dimLabels, plotOptions = list()){
 #----------------------------------------------------------------------------------
 ##################################################################################
 
-plotMultipartiteMatrix = function(listMat, E, nbNodes, namesFG,namesLayers, distrib, clustering, plotOptions = list()) {
+plotMultipartiteMatrix = function(listMat, E, nbNodes, namesFG,namesLayers, distrib, clustering, plotOptions = list(), blockMeans = NULL) {
 
   #-------------------------------------------
   list_Mat <- listMat
   nbNet <- length(list_Mat)
+  # missing values; the diagonal of the simple networks (self-loops) is not part of the model
+  list_Miss <- lapply(1:nbNet, function(l) {
+    m <- is.na(list_Mat[[l]])
+    if (E[l, 1] == E[l, 2]) {diag(m) <- FALSE}
+    m
+  })
+  # functional group (before the duplication of the multiplex columns) of each functional group
+  origFG <- namesFG
 
   ###---------------------- check for multiplex
   wE <- which(duplicated(E) == FALSE)
@@ -294,6 +370,7 @@ plotMultipartiteMatrix = function(listMat, E, nbNodes, namesFG,namesLayers, dist
       FGi <- E[p.i[1],2]
       multiplexTitles <- c(row = unname(namesFG[E[p.i[1],1]]), col = unname(namesFG[FGi]))
       for (k in 1:length(p.i)){
+        origFG <- c(origFG, origFG[FGi])
         namesFG <- c(namesFG,paste(namesFG[FGi],namesLayers[k],sep='. '))
         layerLabels[paste(namesFG[FGi],namesLayers[k],sep='. ')] <- namesLayers[k]
         nbNodes <- c(nbNodes,nbNodes[FGi])
@@ -303,6 +380,7 @@ plotMultipartiteMatrix = function(listMat, E, nbNodes, namesFG,namesLayers, dist
         if(test_bipartite & (k==1)){E[p.i[k],2] <- max(E)}else{E[p.i[k],2] <- max(E)+1}
       }
       if(test_bipartite){
+        origFG <- origFG[-FGi]
         namesFG <- namesFG[-FGi]
         nbNodes <- nbNodes[-FGi]
         if (!is.null(clustering)){
@@ -323,12 +401,7 @@ plotMultipartiteMatrix = function(listMat, E, nbNodes, namesFG,namesLayers, dist
 
   #----------------------------------------
   # same block background and colors as plotMatrix (simple and bipartite SBM)
-  currentOptions = list(line.color  = 'red',legend = FALSE,compact = TRUE, normalized = FALSE,title=NULL,
-                        names.size = NULL, blockBackground = TRUE, graphonColors = FALSE,
-                        block.color = 'red', blockAlpha.min = 0.1, blockAlpha.max = 0.6)
-  currentOptions$legend.title = FALSE
-  currentOptions$legend.position ='bottom'
-  currentOptions$nodeNames = FALSE
+  currentOptions <- c(matrixOptions(), list(compact = TRUE, normalized = FALSE, nodeNames = FALSE))
   currentOptions[names(plotOptions)] = plotOptions
   normalized  <- currentOptions$normalized
   reordered <- !is.null(clustering)
@@ -342,10 +415,14 @@ plotMultipartiteMatrix = function(listMat, E, nbNodes, namesFG,namesLayers, dist
       clustering_col <- clustering[[E[l, 2]]]
       oRow <- order(clustering_row)
       oCol <- order(clustering_col)
-      list_Mat[[l]][oRow, oCol]})
+      list_Miss[[l]] <<- list_Miss[[l]][oRow, oCol, drop = FALSE]
+      list_Mat[[l]][oRow, oCol, drop = FALSE]})
     clustering <- lapply(1:nbFG,FUN = function(i){sort(clustering[[i]])})
     list_Mat <- list_Mat_reorder
   }
+  # kind of the entries of each network (before the normalization): the links of the binary networks
+  # are drawn as such, the background of the blocks of networks of counts is on a log scale
+  netKind <- vapply(list_Mat, valuesKind, character(1))
   if (normalized){
     list_Mat = lapply(1:nbNet,function(l){
       model <- distrib[l]
@@ -367,7 +444,8 @@ plotMultipartiteMatrix = function(listMat, E, nbNodes, namesFG,namesLayers, dist
     }
     )
   }
-  binary <- all(unlist(list_Mat) %in% c(0, 1, NA))
+  kind <- if (all(netKind == 'binary')) 'binary' else if (any(netKind == 'continuous') || normalized) 'continuous' else 'counts'
+  logScale <- if (is.null(currentOptions$blockScale)) netKind == 'counts' else rep(currentOptions$blockScale == 'log', nbNet)
   ############## Optimize positions of matrices
   if (currentOptions$compact) {
     TranposColl <-
@@ -400,6 +478,8 @@ plotMultipartiteMatrix = function(listMat, E, nbNodes, namesFG,namesLayers, dist
     if (length(w) > 0) {
       for (i in w) {
         list_Mat[[i]] = t(list_Mat[[i]])
+        list_Miss[[i]] = t(list_Miss[[i]])
+        if (!is.null(blockMeans)) {blockMeans[[i]] <- t(blockMeans[[i]])}
       }
     }
   }
@@ -420,6 +500,8 @@ plotMultipartiteMatrix = function(listMat, E, nbNodes, namesFG,namesLayers, dist
   n1 <- sum(nbNodes*GRow)
   n2 <- sum(nbNodes*GCol)
   MetaMat <- matrix(NA,n1 ,n2 )
+  MetaMiss <- matrix(FALSE, n1, n2)
+  MetaBinary <- matrix(FALSE, n1, n2)
   row_Names <- rep(NA,n1)
   col_Names <- rep(NA,n2)
   for (i in 1:nbFG) {
@@ -430,6 +512,8 @@ plotMultipartiteMatrix = function(listMat, E, nbNodes, namesFG,namesLayers, dist
         kij <- which(rowSums(E == matrix(rep(c(i, j), nbNet),ncol = 2,nrow = nbNet, byrow = T )) == 2)
         net_ij <- list_Mat[[kij]]
         MetaMat[place_row, place_col] <- net_ij
+        MetaMiss[place_row, place_col] <- list_Miss[[kij]]
+        MetaBinary[place_row, place_col] <- netKind[kij] == 'binary'
         if(currentOptions$nodeNames){
           row_Names[place_row] <-rownames(net_ij)
           col_Names[place_col] <-colnames(net_ij)
@@ -441,25 +525,26 @@ plotMultipartiteMatrix = function(listMat, E, nbNodes, namesFG,namesLayers, dist
   colnames(MetaMat) <- col_Names
 
 
-  if(is.null(currentOptions$line.width)){currentOptions$line.width = mean(nbNodes)/300}
+  if(is.null(currentOptions$line.width)){currentOptions$line.width = 0.8}
 
-  ############# block background, in the coordinates of each panel (as in plotMatrix)
+  ############# background of each network (the panels without network stay empty), and of its
+  ############# blocks, in the coordinates of each panel (as in plotMatrix)
+  panels <- data.frame(FG_row = namesFG[E[, 1]], FG_col = namesFG[E[, 2]],
+                       xmin = 0.5, xmax = sapply(list_Mat, ncol) + 0.5, ymin = 0.5, ymax = sapply(list_Mat, nrow) + 0.5)
   withBackground <- reordered && currentOptions$blockBackground
   if (withBackground) {
     blocks <- do.call(rbind, lapply(1:nbNet, function(l) {
       Mat <- list_Mat[[l]]
       n_l <- nrow(Mat)
-      endRow <- as.vector(cumsum(table(clustering[[E[l, 1]]]))); startRow <- c(1, head(endRow, -1) + 1)
-      endCol <- as.vector(cumsum(table(clustering[[E[l, 2]]]))); startCol <- c(1, head(endCol, -1) + 1)
-      b <- expand.grid(k = seq_along(endRow), q = seq_along(endCol))
-      b$mean <- mapply(function(k, q) {
-        mean(Mat[startRow[k]:endRow[k], startCol[q]:endCol[q]], na.rm = TRUE)
-      }, b$k, b$q)
-      b$alpha <- blockAlpha(b$mean, currentOptions)
-      b$xmin <- startCol[b$q] - 0.5
-      b$xmax <- endCol[b$q] + 0.5
-      b$ymin <- n_l - endRow[b$k] + 0.5
-      b$ymax <- n_l - startRow[b$k] + 1.5
+      bRow <- blockBounds(clustering[[E[l, 1]]])
+      bCol <- blockBounds(clustering[[E[l, 2]]])
+      b <- blockValues(Mat, bRow, bCol, blockMeans[[l]])
+      # the opacity is relative to each network (networks of different models)
+      b$alpha <- blockAlpha(b$value, currentOptions, currentOptions$limits, logScale[l])
+      b$xmin <- bCol$start[b$q] - 0.5
+      b$xmax <- bCol$end[b$q] + 0.5
+      b$ymin <- n_l - bRow$end[b$k] + 0.5
+      b$ymax <- n_l - bRow$start[b$k] + 1.5
       b$FG_row <- namesFG[E[l, 1]]
       b$FG_col <- namesFG[E[l, 2]]
       b
@@ -471,6 +556,8 @@ plotMultipartiteMatrix = function(listMat, E, nbNodes, namesFG,namesLayers, dist
   ############# meltedMat
   melted_Mat = reshape2::melt(t(MetaMat))
   names(melted_Mat) <- c('names_col','names_row','link')
+  melted_Mat$miss <- c(t(MetaMiss))
+  melted_Mat$binaryNet <- c(t(MetaBinary))
   if (all(is.na(melted_Mat$names_col))){melted_Mat$names_col <- rep(1:n2,n1)}
   if (all(is.na(melted_Mat$names_row))){melted_Mat$names_row <- n1 - rep(1:n1,each = n2) + 1}
 
@@ -483,69 +570,67 @@ plotMultipartiteMatrix = function(listMat, E, nbNodes, namesFG,namesLayers, dist
   melted_Mat$names_col <- factor(melted_Mat$names_col, levels = melted_Mat$names_col[melted_Mat$index_row == 1])
   melted_Mat$names_row <- as.factor(melted_Mat$names_row)
   melted_Mat$names_row <- factor(melted_Mat$names_row, levels = melted_Mat$names_row[melted_Mat$index_col == 1][n1:1])
-  melted_Mat$FG_row <- as.factor(rep(FGRow, each = n2))
-  melted_Mat$FG_col <- as.factor(rep(FGCol,  n1))
-  range_melted <- range(c(melted_Mat$link), na.rm = TRUE)
-  if (binary) { melted_Mat$link <- as.factor(melted_Mat$link)}
+  # keep the order of the functional groups / layers (as.factor would sort them alphabetically,
+  # and the panels would not be in the same order as in the other plots)
+  melted_Mat$FG_row <- factor(rep(FGRow, each = n2), levels = unique(FGRow))
+  melted_Mat$FG_col <- factor(rep(FGCol,  n1), levels = unique(FGCol))
 
 
   ############# PLOT
 
-  g <- ggplot2::ggplot(melted_Mat, aes(y = .data$names_row, x = .data$names_col, fill = .data$link))
-  g <- g +  geom_tile()
-  # with a block background, low values are transparent so that the background shows
-  low.color <- if (withBackground) "transparent" else "white"
+  # the first layer sets the discrete axes; the backgrounds are drawn under the entries
+  # (same facet levels as melted_Mat: with character columns, ggplot2 sorts the panels alphabetically)
+  facetLevels <- function(d) {
+    d$FG_row <- factor(d$FG_row, levels = levels(melted_Mat$FG_row))
+    d$FG_col <- factor(d$FG_col, levels = levels(melted_Mat$FG_col))
+    d
+  }
+  g <- ggplot2::ggplot(melted_Mat, aes(y = .data$names_row, x = .data$names_col)) + geom_blank() +
+    geom_rect(data = facetLevels(panels), inherit.aes = FALSE,
+              aes(xmin = .data$xmin, xmax = .data$xmax, ymin = .data$ymin, ymax = .data$ymax),
+              fill = currentOptions$panel.color)
   if (withBackground) {
-    g <- g + geom_rect(data = blocks, inherit.aes = FALSE,
+    g <- g + geom_rect(data = facetLevels(blocks), inherit.aes = FALSE,
                        aes(xmin = .data$xmin, xmax = .data$xmax, ymin = .data$ymin, ymax = .data$ymax, alpha = .data$alpha),
                        fill = currentOptions$block.color) +
       scale_alpha_identity()
-    # draw the background under the tiles (added after them so the axes stay discrete)
-    g$layers <- g$layers[c(2, 1)]
   }
+  g <- addCells(g, melted_Mat, kind, currentOptions, max(nbNodes), ifelse(normalized, "Norm. Link", "Link"))
   g <- g +  labs(x = '', y = '')
-  g <- g +  scale_x_discrete(drop = TRUE, expand = c(0, 0)) +
-    scale_y_discrete(drop = TRUE, expand = c(0, 0), position = if (is.null(multiplexTitles)) 'left' else 'right')
 
-  name_legend <- ifelse(normalized,"Norm. Link","Link")
-  if (!binary && currentOptions$graphonColors) {
-    # same colors as the graphon (used for the expected networks)
-    limitsGraphon <- if (range_melted[1] >= 0) c(0, range_melted[2]) else range_melted
-    g <- g + scale_fill_gradient(
-      low  = blendWhite(currentOptions$block.color, currentOptions$blockAlpha.min),
-      high = blendWhite(currentOptions$block.color, currentOptions$blockAlpha.max),
-      limits = limitsGraphon,
-      na.value = "transparent",
-      name = name_legend
-    )
-  } else if (!binary) {
-    g <- g +  scale_fill_gradient(
-      low = low.color,
-      high = "black",
-      limits = range_melted,
-      na.value = "transparent",
-      name = name_legend
-    )
-  } else{
-    g <-
-      g + scale_fill_manual(
-        breaks = c("0", "1"),
-        values = c(low.color, "black"),
-        na.value = "transparent"
-      )
+  # axes: the labels of the blocks at their centers (the positions are global, each panel keeping its own)
+  xBreaks <- yBreaks <- xLabels <- yLabels <- NULL
+  if (reordered && currentOptions$blockLabels && !currentOptions$nodeNames) {
+    prefixFG <- blockPrefixes(unique(origFG), currentOptions$vertex.label.name)
+    prefixFG <- prefixFG[match(origFG, unique(origFG))]
+    centers <- function(fg) {b <- blockBounds(clustering[[fg]]); list(pos = floor((b$start + b$end) / 2), label = paste0(prefixFG[fg], b$id))}
+    for (fg in which(GCol == 1)) {
+      cfg <- centers(fg)
+      xBreaks <- c(xBreaks, levels(melted_Mat$names_col)[BegFG_col[fg] - 1 + cfg$pos])
+      xLabels <- c(xLabels, cfg$label)
+    }
+    for (fg in which(GRow == 1)) {
+      cfg <- centers(fg)
+      yBreaks <- c(yBreaks, levels(melted_Mat$names_row)[n1 - (BegFG_row[fg] - 1 + cfg$pos) + 1])
+      yLabels <- c(yLabels, cfg$label)
+    }
   }
-  g <- g + theme(axis.ticks = element_blank(), panel.grid = element_blank(),
-                 panel.background = element_rect(fill = "white"),
-                 panel.border = element_rect(fill = NA, colour = "grey30", linewidth = 0.3),
-                 plot.title = element_text(hjust = 0.5))
+  yPosition <- if (is.null(multiplexTitles)) 'left' else 'right'
+  g <- g + if (is.null(xBreaks)) scale_x_discrete(drop = TRUE, expand = c(0, 0)) else
+    scale_x_discrete(drop = TRUE, expand = c(0, 0), breaks = xBreaks, labels = xLabels)
+  g <- g + if (is.null(yBreaks)) scale_y_discrete(drop = TRUE, expand = c(0, 0), position = yPosition) else
+    scale_y_discrete(drop = TRUE, expand = c(0, 0), position = yPosition, breaks = yBreaks, labels = yLabels)
+
+  g <- g + matrixTheme(currentOptions) + theme(panel.background = element_blank())
   # size of the names: by default, small enough for the names not to overlap
   names.size <- currentOptions$names.size
   if (is.null(names.size)) {names.size <- min(9, 250 / max(n1, n2))}
-  if (!currentOptions$nodeNames){
-    g <- g + theme(axis.text.x = element_blank(),axis.text.y = element_blank())
-  }else{
-    g <- g + theme(axis.text.x = element_text(angle = 90, hjust = 1, vjust = 0.5, size = names.size),
-                   axis.text.y = element_text(size = names.size))
+  if (currentOptions$nodeNames){
+    g <- g + theme(axis.text.x = element_text(angle = 90, hjust = 1, vjust = 0.5, size = names.size, face = 'plain'),
+                   axis.text.y = element_text(size = names.size, face = 'plain'))
+  } else {
+    if (is.null(xBreaks)) {g <- g + theme(axis.text.x = element_blank())}
+    if (is.null(yBreaks)) {g <- g + theme(axis.text.y = element_blank())}
   }
 
   if(!currentOptions$legend){
@@ -610,6 +695,11 @@ plotMultipartiteMatrix = function(listMat, E, nbNodes, namesFG,namesLayers, dist
     testRow <- vapply(1:(nbSep*nbFG),function(i){1*(G[separRow$FG_row_index[i],separRow$FG_col_index[i]]==1)},1)
     separRow <- separRow[testRow==1,]
 
+    # same facet levels as melted_Mat (see blocks above)
+    separCol$FG_row <- factor(separCol$FG_row, levels = levels(melted_Mat$FG_row))
+    separCol$FG_col <- factor(separCol$FG_col, levels = levels(melted_Mat$FG_col))
+    separRow$FG_row <- factor(separRow$FG_row, levels = levels(melted_Mat$FG_row))
+    separRow$FG_col <- factor(separRow$FG_col, levels = levels(melted_Mat$FG_col))
     g <- g + geom_vline(data= separCol, aes(xintercept =  .data$sepCol), linewidth = currentOptions$line.width, col=currentOptions$line.color)
     g <- g + geom_hline(data= separRow, aes(yintercept = .data$sepRow), linewidth = currentOptions$line.width, col=currentOptions$line.color)
   }
@@ -623,11 +713,11 @@ plotMultipartiteMatrix = function(listMat, E, nbNodes, namesFG,namesLayers, dist
 ggplotColors <- function(n){
   grDevices::hcl(h = seq(15, 375, length.out = n + 1), l = 65, c = 100)[1:n]
 }
-# colors of the types of nodes in the mesoscopic view: hue palette without the reds,
-# so that the nodes are not confused with the connectivities (drawn in red by default)
+# colors of the types of nodes in the mesoscopic view: hue palette without the reds, oranges and yellows,
+# so that the nodes are not confused with the connectivities (drawn in orange by default)
 mesoColors <- function(n){
-  if (n == 1) return(grDevices::hcl(h = 230, l = 65, c = 100))
-  grDevices::hcl(h = seq(285, 75, length.out = n), l = 65, c = 100)
+  if (n == 1) return(grDevices::hcl(h = 200, l = 70, c = 45))
+  grDevices::hcl(h = seq(180, 320, length.out = n), l = 70, c = 45)
 }
 #-----------------------------------------------------------------
 # Mesoscopic view of a simple, bipartite or multipartite SBM: the graphon drawn as a network.
@@ -662,9 +752,9 @@ plotMeso <- function(piList, netList, nodeLabels, plotOptions, defaultLayout = '
     edge.width = 1,
     edge.curved = 0.2,
     edge.arrow.size = 1,
-    block.color = 'red',
-    blockAlpha.min = 0.1,
-    blockAlpha.max = 0.6,
+    block.color = sbmPlotColors$block,
+    blockAlpha.min = sbmAlphaRange[1],
+    blockAlpha.max = sbmAlphaRange[2],
     limits = NULL
   )
   currentOptions[names(plotOptions)] <- plotOptions
@@ -942,9 +1032,9 @@ parametersOptions <- function(plotOptions, nbColors){
     legend.title = FALSE,
     legend.position = 'bottom',
     title = NULL,
-    block.color = 'red',
-    blockAlpha.min = 0.1,
-    blockAlpha.max = 0.6,
+    block.color = sbmPlotColors$block,
+    blockAlpha.min = sbmAlphaRange[1],
+    blockAlpha.max = sbmAlphaRange[2],
     limits = NULL,
     values = TRUE,
     values.digits = 2,

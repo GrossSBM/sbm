@@ -7,11 +7,12 @@
 \format{
 A list with the following entries:
 \itemize{
-\item fungi_list list of the fungus species names
-\item tree_list list of the tree species names
-\item fungus_tree binary fungus-tree interactions
-\item tree_tree weighted tree-tree interactions (number of common fungal species two tree species host)
-\item covar_tree covariates associated to pairs of trees (namely genetic, taxonomic and geographic distances)
+\item tree_names: names of the tree species (51). Some entries group several species, given in parentheses (e.g. "Large Maples (Acer platanoides, Acer pseudoplatanus)")
+\item tree_clade: clade of each tree, a factor with levels "conifer" (gymnosperms: 25 trees of the genera Abies, Cedrus, Cupressus, Larix, Picea, Pinus, Pseudotsuga, Taxus, Thuja and Tsuga) and "broadleaved" (angiosperms: 26 trees)
+\item fungus_names: names of the fungus species (154)
+\item tree_tree: weighted tree-tree interactions (number of common fungal species two tree species host), a 51 x 51 matrix
+\item fungus_tree: binary fungus-tree interactions (1 if the fungus was recorded on the tree), a 154 x 51 matrix
+\item covar_tree: covariates associated to pairs of trees, a list of three 51 x 51 matrices (genetic, taxonomic and geographic distances)
 }
 }
 \source{
@@ -21,6 +22,6 @@ Vacher, Corinne, Dominique Piou, and Marie-Laure Desprez-Loustau. "Architecture 
 fungusTreeNetwork
 }
 \description{
-This data set provides information about $154$ fungi sampled on $51$ tree species.
+This data set provides information about \eqn{154} fungi sampled on \eqn{51} tree species.
 }
 \keyword{datasets}

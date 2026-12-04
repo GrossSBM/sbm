@@ -20,9 +20,43 @@ test_that("matrix plots work for all types", {
 test_that("the block background is drawn only with a clustering", {
   ## with a clustering, the background is a first layer of rectangles (GeomTile inherits from GeomRect)
   geoms <- function(g) unname(sapply(g$layers, function(l) class(l$geom)[1]))
-  expect_equal(geoms(plot(simpleSampler, type = "data"))[1], "GeomRect")
+  expect_true("GeomRect" %in% geoms(plot(simpleSampler, type = "data")))
   expect_false("GeomRect" %in% geoms(plot(simpleSampler, type = "data", ordered = FALSE)))
   expect_false("GeomRect" %in% geoms(plot(simpleSampler, type = "expected")))
+})
+
+test_that("the opacity of the blocks follows the connectivity of the model", {
+  geoms <- function(g) unname(sapply(g$layers, function(l) class(l$geom)[1]))
+  g <- plot(simpleSampler, type = "data")
+  blocks <- g$layers[[which(geoms(g) == "GeomRect")]]$data
+  mu <- simpleSampler$connectParam$mean
+  expect_equal(blocks$value, mu[cbind(blocks$k, blocks$q)])
+  expect_equal(order(blocks$alpha), order(blocks$value))
+  ## same scale for several plots
+  g <- plot(simpleSampler, type = "data", plotOptions = list(limits = c(0, 1)))
+  blocks <- g$layers[[which(geoms(g) == "GeomRect")]]$data
+  expect_equal(max(blocks$alpha), 0.04 + 0.71 * 0.8)
+  ## labels of the blocks on the axes
+  b <- ggplot2::ggplot_build(plot(bipartiteSampler, type = "data"))
+  expect_equal(b$layout$panel_params[[1]]$x$get_labels(), c("c1", "c2", "c3"))
+  expect_equal(b$layout$panel_params[[1]]$y$get_labels(), c("r1", "r2"))
+})
+
+test_that("the missing values are marked, except on the diagonal of simple networks", {
+  geoms <- function(g) unname(sapply(g$layers, function(l) class(l$geom)[1]))
+  Y <- simpleSampler$networkData
+  diag(Y) <- NA
+  Y[1, 2] <- Y[3, 4] <- NA
+  g <- plotMyMatrix(Y, dimLabels = "node", clustering = list(row = simpleSampler$memberships))
+  expect_equal(nrow(g$layers[[which(geoms(g) == "GeomPoint")]]$data), 2)
+  expect_silent(ggplot2::ggplot_build(g))
+  ## bipartite: all the missing values are marked
+  B <- bipartiteSampler$networkData
+  B[1:3, 1] <- NA
+  g <- plotMyMatrix(B, dimLabels = c(row = "row", col = "col"))
+  expect_equal(nrow(g$layers[[which(geoms(g) == "GeomPoint")]]$data), 3)
+  ## no missing value: no cross
+  expect_false("GeomPoint" %in% geoms(plot(bipartiteSampler, type = "data")))
 })
 
 test_that("plotMyGraphon works for simple and bipartite SBM", {
