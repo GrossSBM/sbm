@@ -212,7 +212,9 @@ MultiplexSBM_fit <-
           }
 
           # recuperer les matrices
-          Ys <- .na2zero(lapply(self$networkData,function(net) net$networkData))
+          ## missing values (NA) are handled by blockmodels for dependent layers: a dyad contributes
+          ## through the marginal law of the layers observed on it (missing at random)
+          Ys <- lapply(self$networkData, function(net) net$networkData)
 
           args <- list(membership_type =  membership, adj = Ys)
           args <- c(args, blockmodelsOptions)

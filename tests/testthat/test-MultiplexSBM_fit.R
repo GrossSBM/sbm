@@ -226,3 +226,42 @@ test_that("Independent Bernoulli multiplex: blockmodels, and GREMLINS through es
   expect_equal(dim(fitB$connectParam[[2]]$mean), c(3, 2))
   expect_named(fitB$blockProp, c("R", "C"))
 })
+
+test_that("Dependent multiplex with missing values (issue #28)", {
+  set.seed(1)
+  n <- 40
+  Z <- rep(1:2, each = n / 2)
+  sim_layer <- function(P) {
+    Y <- matrix(rbinom(n * n, 1, P[cbind(rep(Z, n), rep(Z, each = n))]), n, n)
+    Y[lower.tri(Y)] <- t(Y)[lower.tri(Y)]
+    diag(Y) <- NA
+    Y
+  }
+  Y1 <- sim_layer(matrix(c(.8, .1, .1, .6), 2))
+  Y2 <- sim_layer(matrix(c(.5, .2, .2, .7), 2))
+  fit_dep <- function(A1, A2, model = "bernoulli") {
+    nets <- list(defineSBM(A1, model = model, type = "simple", directed = FALSE, dimLabels = "node"),
+                 defineSBM(A2, model = model, type = "simple", directed = FALSE, dimLabels = "node"))
+    estimateMultiplexSBM(nets, dependent = TRUE,
+                         estimOptions = list(verbosity = 0, plot = FALSE, nbCores = 1))
+  }
+  ## NA on the diagonal only
+  expect_no_warning(fit <- fit_dep(Y1, Y2))
+  expect_true(inherits(fit, "MultiplexSBM_fit"))
+  ## off-diagonal NA: handled by blockmodels (marginal law of the observed layers), no warning
+  na_sym <- function(Y, p) {
+    M <- matrix(runif(n * n) < p, n, n); M[lower.tri(M)] <- t(M)[lower.tri(M)]
+    Y[M] <- NA
+    Y
+  }
+  Y1na <- na_sym(Y1, .2); Y2na <- na_sym(Y2, .2)
+  expect_no_warning(fit <- fit_dep(Y1na, Y2na))
+  expect_true(inherits(fit, "MultiplexSBM_fit"))
+  expect_equal(unname(fit$nbBlocks), 2)
+  expect_true(all(table(fit$memberships[[1]], Z) %in% c(0, n / 2))) # blocks recovered
+  ## gaussian layers
+  G1 <- Y1 + matrix(rnorm(n * n, sd = .3), n); G1[lower.tri(G1)] <- t(G1)[lower.tri(G1)]
+  G2 <- Y2 + .5 * G1 + matrix(rnorm(n * n, sd = .3), n); G2[lower.tri(G2)] <- t(G2)[lower.tri(G2)]
+  expect_no_warning(fitG <- fit_dep(na_sym(G1, .2), na_sym(G2, .2), model = "gaussian"))
+  expect_true(inherits(fitG, "MultiplexSBM_fit"))
+})

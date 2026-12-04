@@ -375,10 +375,12 @@ estimateMultipartiteSBM <- function(listSBM,
 #' * \code{dependent = FALSE}: the corresponding dyads are considered as not observed and
 #'   are ignored in the inference (performed by the package \pkg{GREMLINS}), as for multipartite networks.
 #'   Independent Bernoulli layers with missing values are thus fitted by \pkg{GREMLINS}.
-#' * \code{dependent = TRUE}: missing values are not supported by the underlying models of
-#'   \pkg{blockmodels}. They are replaced by 0, i.e. considered as observed absences of
-#'   edges (or observed zero values for the Gaussian model), which biases the estimation.
-#'   Remove or impute them beforehand, or use \code{dependent = FALSE}.
+#' * \code{dependent = TRUE}: the missing values are handled by \pkg{blockmodels}, under the
+#'   missing at random assumption: a dyad contributes through the marginal law of the layers observed
+#'   on it (for Bernoulli layers, the sum of the probabilities of the combinations of values compatible
+#'   with the observed ones; for Gaussian layers, the gaussian marginal of the observed layers), and a
+#'   dyad observed on no layer is ignored. The dependence between two layers is only informed by the
+#'   dyads where both are observed: a warning is issued when two layers are never observed together.
 #'
 #' @return a MultiplexSBM_fit object with the estimated parameters and the blocks
 #' @export
