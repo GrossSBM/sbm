@@ -6,6 +6,8 @@
 
 ## Data and vignettes
 
+* `war`: new entry `countries`, the periods of existence of the 172 countries (Correlates of War State System Membership list, v2016; script in `data-raw/`); the igraph objects are upgraded to the current igraph format. The documentation says that the two networks do not have the same nodes, nor in the same order
+* the war/alliance vignette matched the two networks by the position of the countries, not by their names, so that its two layers did not describe the same countries: the countries are now matched by name, all the 172 countries being kept (a country absent from a network has no edge in it: zeros, not missing values). New section on the pairs of countries which never coexisted, set to `NA`
 * `fungusTreeNetwork`: new entry `tree_clade`, the clade of each tree (factor, "conifer" or "broadleaved"); the entries are documented with their actual names (script in `data-raw/`)
 * the tree/fungus vignette follows the ecological analysis of the four models: core and periphery (binary), phylogenetic signal (weighted), residual gradient once the distances are accounted for (covariates), modularity, connectors and nestedness (bipartite), and an alluvial plot following the trees from one model to the next, colored by clade. The fungus dimension of the bipartite fit is now labelled `fungus` (was `fungis`)
 
