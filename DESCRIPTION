@@ -55,8 +55,8 @@ Imports:
     prodlim,
     grDevices
 Remotes:
-    GrossSBM/GREMLINS@dev/future-blockmodels,
-    GrossSBM/blockmodels@feat/independant_multiplex
+    GrossSBM/GREMLINS@dev/0.2.2,
+    GrossSBM/blockmodels@feat/NA-dependent-multiplex
 Collate: 
     'R6Class-SBM.R'
     'R6Class-BipartiteSBM.R'
