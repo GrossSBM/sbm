@@ -10,6 +10,12 @@
 
 ## Graphics
 
+* new look of the matrix plots (`type = 'data'` and `'expected'`, `plotMyMatrix()`, `plotMyMultiplexMatrix()`, `plotMyMultipartiteMatrix()`), and the same colors for the graphon, parameters and mesoscopic plots: light grey matrix, dark links, orange blocks, white lines between the blocks. New options `panel.color`, `cell.color`, `cell.size`, `missing.color`; the default `block.color` is now orange and `line.color` white
+* the opacity of the background of a block is given by the connectivity parameter of the model (fitted or simulated) when it is known, and no more by the mean of the entries of the block; on a log scale for counts (new option `blockScale`), with the new option `limits` to compare several plots on the same scale
+* missing values (`NA`) are marked by a cross (white cell), instead of being drawn as zeros; the diagonal of simple networks, not part of the model, is not marked
+* the blocks are labelled on the axes (new options `blockLabels` and `vertex.label.name`), with the labels of the parameters and mesoscopic plots
+* counts are drawn on a logarithmic gray scale, the zero counts being transparent; the links of the binary networks of a multipartite or multiplex network mixing models stay black
+
 * new plot type `type = 'parameters'` for simple, bipartite, multiplex and multipartite SBM: the connectivity matrix as a heat map (one cell per pair of blocks, with its value and the colors of the graphon), the row block proportions as bars on the left and the column block proportions as bars on top. For multiplex SBM, the heat maps of the layers are side by side (the marginal connectivity of each layer in the dependent case); with layers of different models, the colors of each layer are rescaled by its maximum, the printed values being unchanged. For multipartite SBM, one heat map per network, arranged as in the data plot, with the block proportions of each functional group on the side of its band (in the colors of the functional groups of the mesoscopic view)
 * new function `plotMyParameters()` to draw this plot from the parameters of an SBM
 

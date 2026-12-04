@@ -241,7 +241,9 @@ MultiplexSBM_fit <-
                  plotMultipartiteMatrix(
                    map(private$Y,"networkData"),
                    private$arch, private$dim, private$dimlab,private$names_layers_,
-                   private$model, clustering, plotOptions
+                   private$model, clustering, plotOptions,
+                   # the background of the blocks is given by the (marginal) connectivity of each layer
+                   blockMeans = fittedMeans(function() private$layerMeans(), length(private$Y))
                  ),
                "expected" ={
                   if (private$dependent==F) {expectations = self$predict()}
