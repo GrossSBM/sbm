@@ -79,7 +79,9 @@ MultipartiteSBM <-
             plotMultipartiteMatrix(
               map(private$Y,"networkData"),
               private$arch, private$dim, private$dimlab, NULL,
-              private$model, clustering, plotOptions
+              private$model, clustering, plotOptions,
+              # the background of the blocks is given by the connectivity of each network
+              blockMeans = fittedMeans(function() map(self$connectParam, "mean"), length(private$Y))
             ),
           "expected" =
             plotMultipartiteMatrix(

@@ -19,3 +19,4 @@ AUTHORS
 ^\.vscode$
 ^dev$
 ^vignettes/\.quarto$
+^data-raw$

@@ -43,7 +43,7 @@ Imports:
     magrittr,
     dplyr,
     purrr,
-    blockmodels (>= 1.2.1),
+    blockmodels (>= 1.2.1.9000),
     R6,
     Rcpp,
     igraph,
@@ -55,8 +55,8 @@ Imports:
     prodlim,
     grDevices
 Remotes:
-    GrossSBM/blockmodels,
-    GrossSBM/GREMLINS
+    GrossSBM/GREMLINS@dev/0.2.2,
+    GrossSBM/blockmodels@feat/NA-dependent-multiplex
 Collate: 
     'R6Class-SBM.R'
     'R6Class-BipartiteSBM.R'
@@ -67,6 +67,7 @@ Collate:
     'R6Class-SimpleSBM.R'
     'R6Class-SimpleSBM_fit.R'
     'RcppExports.R'
+    'classifInit.R'
     'defineSBM.R'
     'estimate.R'
     'fungusTreeNetwork.R'

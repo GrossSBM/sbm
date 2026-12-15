@@ -10,14 +10,21 @@
 #'  * "legend.title":  Boolean. Set TRUE if you want to print the title of the legend. Default value is FALSE
 #'  * "legend.position":  Position of the legend. Possible values are 'bottom', 'top','left,'right'. Default value is 'bottom'
 #'  * "nodeNames":  Set true if the node Names must be plotted. Default value is FALSE
-#'  * "line.color": The color of the lines to separate groups. Default value is red
-#'  * "line.width": Width  of the lines to separate groups. Default value is NULL, automatically chosen
-#'  * "title":  Title of the plot. Default value is NULL
-#'  * "names.size":  Numeric. Size (in pts) of the node names. Default value is NULL: the size decreases with the number of nodes
-#'  * "blockBackground":  Boolean. Color the background of each block, with an opacity growing with the mean value of the entries in the block. Only used when a clustering is provided. Default value is TRUE
+#'  * "line.color":  Chain of character. The color of the lines separating the blocks. Default value is "white"
+#'  * "line.width":  Numeric. Width of the lines separating the blocks. Default value is NULL: 0.8
+#'  * "title":  Chain of character. Title of the plot. Default value is NULL
+#'  * "blockBackground":  Boolean. Color the background of each block (when a clustering is given), with an opacity growing with the connectivity of the block: the connectivity parameter of the model when it is known (fitted or simulated, without covariates on the edges), the mean of the observed entries of the block otherwise. Default value is TRUE (FALSE for the expected network)
+#'  * "block.color":  Chain of character. The color of the block background. Default value is "#FFA500" (orange)
+#'  * "blockAlpha.min", "blockAlpha.max":  Numeric. Opacity of the blocks with the lowest and highest connectivity. Default values are 0.04 and 0.75
+#'  * "blockScale":  "linear" or "log" (log(1 + x)). Scale of the connectivity mapped to the opacity of the blocks. Default value is NULL: "log" for counts, "linear" otherwise
+#'  * "limits":  Numeric vector of length 2. Range of the connectivity mapped to the opacity of the blocks. Default value is NULL: from 0 to the maximal connectivity (of each network). Set it to compare several plots on the same scale
+#'  * "blockLabels":  Boolean. Label the blocks on the axes, when the names of the nodes are not printed. Default value is TRUE
+#'  * "vertex.label.name":  Prefix of the labels of the blocks, one per type of nodes. Default value is NULL: as for the parameters and mesoscopic plots
+#'  * "panel.color":  Chain of character. Color of the matrix behind the blocks. Default value is "#F0F1F3" (light grey)
+#'  * "cell.color":  Chain of character. Color of the links (binary networks) and of the largest values (gray scale, logarithmic for counts; the zero counts are not drawn). Default value is "#2B2D42"
+#'  * "cell.size":  Numeric. Size of the entries (1: side by side). Default value is NULL: 0.88 for binary networks with at most 100 nodes, 1 otherwise
+#'  * "missing.color":  Chain of character. Color of the cross drawn on the missing values (NA), drawn in white. The diagonal of a simple network (self-loops) is not part of the model and is not marked. Default value is "grey55"
 #'  * "graphonColors":  Boolean. Color the entries with the colors of the graphon (from \code{blockAlpha.min} to \code{blockAlpha.max} opacity of \code{block.color}) instead of white to black. Ignored for binary matrices. Default value is FALSE
-#'  * "block.color":  Chain of character. The color of the block background. Default value is red
-#'  * "blockAlpha.min", "blockAlpha.max":  Numeric. Opacity of the least and most dense blocks. Default values are 0.1 and 0.6
 #'
 #' @return a ggplot object corresponding to the plot
 #' @export
