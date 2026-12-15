@@ -63,20 +63,35 @@ The `war` data set comes in the `sbm` package:
 
 ```{r load-data-set}
 data("war")
+names(war)
 ```
 
-This data set contains a list of two networks (`belligerent` and `alliance`) where the nodes are countries; an edge in the network `belligerent` means that the two countries have been at war at least once between years 1816 to 2007; an edge in network `alliance` means that the two countries have had a formal alliance between years 1816 and 2012. The network `belligerent` has less nodes since countries which have not been at war at all are not considered.
+This data set contains two networks (`belligerent` and `alliance`) where the nodes are countries: an edge in the network `belligerent` means that the two countries have been at war at least once between years 1816 and 2007; an edge in the network `alliance` means that the two countries have had a formal alliance between years 1816 and 2012. The network `alliance` only contains the `r gorder(war$alliance)` countries with at least one alliance, and the network `belligerent` the `r gorder(war$belligerent)` countries which have been at war at least once.
 
-These two networks were extracted from [https://correlatesofwar.org/](https://correlatesofwar.org/) (see @sarkees2010resort for war data, and @gibler2008international for formal alliance). Version 4.0 was used for war data and version 4.1 for formal alliance.
+These two networks were extracted from [https://correlatesofwar.org/](https://correlatesofwar.org/) (see @sarkees2010resort for war data, and @gibler2008international for formal alliance). Version 4.0 was used for war data and version 4.1 for formal alliance. The data frame `war$countries` gives the periods of existence of the countries as independent states, from the State System Membership list of the same project (a country may have several periods):
+
+```{r countries}
+head(war$countries)
+war$countries[war$countries$name %in% c("Germany", "Austria-Hungary"), ]
+```
 
 ### 2.2 Data manipulation
 
-Since they don't have the same size, we choose to only consider nodes (countries) which were at war with at least one other country. This corresponds to the first 83 nodes in the Alliance network.
+The two networks do not have the same nodes, nor the same order of the nodes: they have to be matched by the names of the countries. We consider all the countries appearing in at least one of the two networks.
+
+A country absent from a network has no edge in it: a country absent from the network `belligerent` has never been at war, and a country absent from the network `alliance` has never been allied. The corresponding entries are therefore **zeros**.
 
 ```{r manipulation, message = FALSE}
-A <- as_adjacency_matrix(war$alliance, sparse = FALSE)
-A <- A[1:83, 1:83]
-B <- as_adjacency_matrix(war$belligerent, sparse = FALSE)
+countries <- union(V(war$alliance)$name, V(war$belligerent)$name)
+toMatrix <- function(g) {
+  M <- matrix(0, length(countries), length(countries), dimnames = list(countries, countries))
+  X <- as_adjacency_matrix(g, sparse = FALSE)
+  M[rownames(X), colnames(X)] <- X
+  M
+}
+A <- toMatrix(war$alliance)
+B <- toMatrix(war$belligerent)
+c(countries = length(countries), alliances = sum(A) / 2, wars = sum(B) / 2)
 ```
 
 We can start with a plot of this multiplex network:
@@ -90,6 +105,28 @@ listNet <- list(Alliance = netA, Belligerence = netB)
 plotMyMultiplexMatrix(listNet)
 ```
 
+
+
+We will adjust a Multiplex Bernoulli model in these two networks.They will provide blocks that describe their role in both networks. 
+To describe the blocks, we will give their size, the probabilities of alliance and of war within each block, and the mean numbers of alliances and of wars of their countries. For the dependent model, the probabilities of each layer are the marginal ones (see Section 4).
+
+```{r block summary function}
+blockSummary <- function(fit, A, B) {
+  z <- fit$memberships[[1]]
+  if (fit$dependentNetwork) {
+    p <- fit$connectParam
+    alpha <- list(p$prob10 + p$prob11, p$prob01 + p$prob11)
+  } else {
+    alpha <- lapply(fit$connectParam, function(x) x$mean)
+  }
+  data.frame(block = seq_len(max(z)), countries = as.vector(table(z)),
+             `alliance within` = round(diag(alpha[[1]]), 2), `war within` = round(diag(alpha[[2]]), 2),
+             `mean nb of alliances` = round(tapply(rowSums(A, na.rm = TRUE), z, mean), 1),
+             `mean nb of wars` = round(tapply(rowSums(B, na.rm = TRUE), z, mean), 1),
+             check.names = FALSE, row.names = NULL)
+}
+```
+
 ## 3. Multiplex SBM with independent layers
 
 We run the estimation of this multiplex model. By setting `dependent = FALSE`,
@@ -98,7 +135,7 @@ on the latent block variables.
 
 ::: {.callout-note}
 ## The multiplex SBM with independent layers
-Denoting $Y^1$ the alliance network and $Y^2$ the war network, the $n = 83$
+Denoting $Y^1$ the alliance network and $Y^2$ the war network, the $n = `r length(countries)`$
 countries are divided into $Q$ blocks with proportions $\pi$ and, for
 $\ell = 1, 2$,
 $$ Y^\ell_{ij} \mid Z_i = q, Z_j = r \sim_{ind} \mathcal{B}ern(\alpha^\ell_{qr}).$$
@@ -114,9 +151,17 @@ We can retrieve the clustering:
 
 ```{r clust indep}
 clust_country_indep <- MultiplexFitIndep$memberships[[1]]
-kable(clusterComposition(clust_country_indep, rownames(A)),
+kable(clusterComposition(clust_country_indep, countries),
       caption = "Country clusters (independent layers)")
+kable(blockSummary(MultiplexFitIndep, A, B))
 ```
+
+
+
+::: {.callout-note}
+## The blocks
+Most blocks are regional alliance systems: the countries of the Americas, the Arab countries, Western Europe, the former Soviet republics, sub-Saharan Africa. Within these blocks, almost all the pairs of countries are allied, and almost none have been at war with each other. The great powers of the 19th and 20th centuries are gathered in a block where both alliances and wars are frequent, and the countries with few alliances form a periphery.
+::: 
 
 And we can plot the reorganized adjacency matrices, or the graphon, i.e. the estimated connectivities $\widehat{\alpha}^\ell_{qr}$ alone: each block is represented by an interval whose length is its estimated proportion $\widehat{\pi}_q$, and the rectangle $q \times r$ of the layer $\ell$ is colored according to $\widehat{\alpha}^\ell_{qr}$, the two layers sharing the same color scale.
 The graphon is close to the plot of the expectations (`type = "expected"`), which colors each pair of countries $(i,j)$ with $\sum_{q,r} \widehat{\tau}_{iq}\widehat{\tau}_{jr}\widehat{\alpha}^\ell_{qr}$, $\widehat{\tau}_{iq}$ being the estimated probability that country $i$ belongs to block $q$: the two plots coincide when the clustering is clear-cut, but the graphon only depends on the parameters, not on the nodes.
@@ -131,9 +176,9 @@ plot(MultiplexFitIndep, type = "graphon")
 The same parameters can be displayed with `type = "parameters"`: the connectivity matrix of each layer is drawn as a heat map, with the value $\widehat{\alpha}^\ell_{qr}$ in each cell, and the estimated block proportions $\widehat{\pi}_q$ as bars on the side. All the cells have the same size, so that the connectivities of the small blocks remain readable.
 
 ```{r plot indep parameters}
-#| fig-width: 8
-#| fig-height: 4
-plot(MultiplexFitIndep, type = "parameters")
+#| fig-width: 12
+#| fig-height: 5.5
+plot(MultiplexFitIndep, type = "parameters", plotOptions = list(values.digits = 1, values.size = 3))
 ```
 
 ## 4. Multiplex SBM with dependent layers
@@ -157,17 +202,32 @@ MultiplexFitdep <- estimateMultiplexSBM(listNet, dependent = TRUE,
     estimOptions = list(verbosity = 0))
 ```
 
-We can retrieve the clustering and compare it to the one obtained in the independent case.
+We can retrieve the clustering and compare it to the one obtained in the independent case with an alluvial plot: each vertical axis represents a clustering, and the stripes show how the countries move from one block to another.
 
 ```{r clust dep}
 clust_country_dep <- MultiplexFitdep$memberships[[1]]
-kable(clusterComposition(clust_country_dep, rownames(A)),
+kable(clusterComposition(clust_country_dep, countries),
       caption = "Country clusters (dependent layers)")
-
-
+kable(blockSummary(MultiplexFitdep, A, B))
 plotAlluvial(list(independent = clust_country_indep, dependent = clust_country_dep))
 ```
-From independent to dependent, the model gathers blocks 3 and 2, i.e put together all the countries of Latino and south America. 
+
+```{r same clustering, include = FALSE}
+crossTab <- table(clust_country_indep, clust_country_dep)
+sameClustering <- all(rowSums(crossTab > 0) == 1) && all(colSums(crossTab > 0) == 1)
+```
+
+```{r compare indep dep, include = FALSE}
+## blocks found identically by the two models, and blocks of the dependent model
+## gathering countries of several blocks of the independent model
+identicalBlocks <- which(rowSums(crossTab > 0) == 1 & crossTab[cbind(1:nrow(crossTab), max.col(crossTab))] ==
+                           colSums(crossTab)[max.col(crossTab)])
+gathered <- which(colSums(crossTab > 0) > 1)
+gatherText <- sapply(gathered, function(d) paste0("block ", d, " gathers countries of the blocks ",
+                                                  paste(which(crossTab[, d] > 0), collapse = " and ")))
+```
+
+`r if (sameClustering) "Here the two models give the same clustering: taking the dependence between alliances and wars into account does not change the blocks, only the parameters, as shown below." else paste0("The dependent model has ", MultiplexFitdep$nbBlocks[[1]], " blocks, against ", MultiplexFitIndep$nbBlocks[[1]], " for the independent one (ARI = ", round(ARI(clust_country_indep, clust_country_dep), 2), "). ", length(identicalBlocks), " blocks of the independent model are found identically by the dependent model, among them the regional alliance systems and the great powers. In the dependent model, ", paste(gatherText, collapse = ", "), " of the independent model.")`
 
 On top of the clustering comparison, we can compare the ICL criterion to see which of the dependent or independent models is a best fit:
 
@@ -175,6 +235,8 @@ On top of the clustering comparison, we can compare the ICL criterion to see whi
 MultiplexFitdep$ICL
 MultiplexFitIndep$ICL
 ```
+
+Here, the ICL is higher for the `r if (MultiplexFitIndep$ICL > MultiplexFitdep$ICL) "independent" else "dependent"` model. The dependent model has more parameters ($3$ instead of $2$ per pair of blocks), which the ICL penalizes.
 
 We can do the same plots for the reorganized matrices and the graphon.
 Note that the graphon represents the marginal connectivity of each layer, $\widehat{\alpha}^{10}_{qr} + \widehat{\alpha}^{11}_{qr}$ for the alliances and $\widehat{\alpha}^{01}_{qr} + \widehat{\alpha}^{11}_{qr}$ for the wars, and it may be relevant to have a look at the conditional probabilities.
@@ -193,7 +255,6 @@ p11 <- MultiplexFitdep$connectParam$prob11
 p01 <- MultiplexFitdep$connectParam$prob01
 p10 <- MultiplexFitdep$connectParam$prob10
 round(p11/(p11 + p10), 2)
-
 ```
 
 These two matrices can be represented as graphons, side by side with **patchwork**, on the same color scale:
@@ -206,12 +267,117 @@ pCond <- p11/(p11 + p10) # conditional probabilities of being at war while havin
 pMarg <- p11 + p01 # marginal probabilities of being at war
 limits <- c(0, max(pCond, pMarg))
 optGraphon <- list(limits = limits, legend = TRUE, legend.title = TRUE)
-gCond <- plotMyGraphon(pCond, MultiplexFitdep$blockProp, nbNodes = 83, dimLabels = "country",
+gCond <- plotMyGraphon(pCond, MultiplexFitdep$blockProp, nbNodes = length(countries), dimLabels = "country",
   plotOptions = c(optGraphon, title = "P(war | alliance)"))
-gMarg <- plotMyGraphon(pMarg, MultiplexFitdep$blockProp, nbNodes = 83, dimLabels = "country",
+gMarg <- plotMyGraphon(pMarg, MultiplexFitdep$blockProp, nbNodes = length(countries), dimLabels = "country",
   plotOptions = c(optGraphon, title = "P(war)"))
-(gCond | gMarg) + plot_layout(guides = "collect") & 
+(gCond | gMarg) + plot_layout(guides = "collect") &
   ggplot2::labs(fill = "Probability") & ggplot2::theme(legend.position = "bottom")
 ```
+
+```{r alliance war dependence, include = FALSE}
+ut <- upper.tri(A)
+pWarAll   <- mean(B[ut & A == 1])     # P(war | alliance), raw data
+pWarNoAll <- mean(B[ut & A == 0])     # P(war | no alliance)
+nAlliedWar <- sum(ut & A == 1 & B == 1)
+gp <- which.max(diag(pMarg))          # block where wars are the most frequent: great powers
+ratio <- pCond / pMarg
+```
+
+::: {.callout-note}
+## Interpretation 
+For most pairs of blocks, the probability of having been at war is much higher for two countries which have been allied. This is already visible in the data: `r round(100 * pWarAll, 1)`% of the allied pairs of countries have been at war, against `r round(100 * pWarNoAll, 1)`% of the other pairs. It does not mean that alliances lead to war. Alliances and wars are two signs of the same thing: two countries which have had a relationship at all.
+  
+  - The networks are not dated: an edge only says that the two countries have been allied, or at war, at least once in two centuries. Among the `r nAlliedWar` allied pairs which have been at war, many are former enemies which became allies (United States - Germany, United States - Spain, France - Germany) or allies which fell out (Germany - Italy, the states of Central America).
+  
+  - Both an alliance and a war require a reason to interact: being neighbours (Bolivia - Paraguay, Peru - Chile, Brazil - Argentina) or having power over each other. Two small and distant countries have neither.
+
+
+::: 
+
+## 5. Countries which never coexisted: missing values
+
+The period covered by the data is long, and some countries disappeared before others appeared: Austria-Hungary (1816-1918) and Eritrea (since 1993), for instance, could neither be allied nor at war. For such a pair, the absence of an edge says nothing about the two countries: it is not an observation of the model, but a structural absence. We now treat these pairs as missing values (`NA`), using the periods of existence of the countries given in `war$countries`.
+
+```{r coexistence}
+periods <- split(war$countries[, c("start", "end")], war$countries$name)[countries]
+coexist <- function(p1, p2) any(outer(p1$start, p2$end, "<=") & outer(p1$end, p2$start, ">="))
+C <- outer(seq_along(countries), seq_along(countries),
+           Vectorize(function(i, j) coexist(periods[[i]], periods[[j]])))
+dimnames(C) <- list(countries, countries)
+ut <- upper.tri(C)
+c(pairs = sum(ut), `never coexisted` = sum(!C[ut]))
+## no alliance and no war between countries which never coexisted
+c(alliances = sum(A[!C]), wars = sum(B[!C]))
+```
+
+`r round(100 * mean(!C[ut]))`% of the pairs of countries never coexisted, and, as expected, none of them is allied or at war. We set these pairs to `NA`:
+
+```{r data NA}
+A_NA <- A; A_NA[!C] <- NA
+B_NA <- B; B_NA[!C] <- NA
+listNetNA <- list(Alliance = defineSBM(A_NA, model = "bernoulli", dimLabels = "country"),
+                  Belligerence = defineSBM(B_NA, model = "bernoulli", dimLabels = "country"))
+```
+
+::: {.callout-note}
+## Missing values
+The missing values are handled by both the independent and the dependent models, under the assumption that they are *missing at random*: whether $Y_{ij}$ is observed does not depend on its value. A pair $(i,j)$ then contributes to the likelihood through the layers observed on it, and a pair observed on no layer is ignored. Here, whether a pair is observed only depends on the dates of existence of the countries, not on the alliances and wars: the assumption holds. Coding the countries absent from a network as `NA` (Section 2.2) would not satisfy it.
+:::
+
+No option is needed in `estimateMultiplexSBM`:
+
+```{r estim NA}
+#| eval: !expr exists("runFits") && runFits
+MultiplexFitIndepNA <- estimateMultiplexSBM(listNetNA, dependent = FALSE,
+    estimOptions = list(verbosity = 0))
+MultiplexFitdepNA <- estimateMultiplexSBM(listNetNA, dependent = TRUE,
+    estimOptions = list(verbosity = 0))
+```
+
+```{r compare NA}
+data.frame(model = c("independent", "dependent"),
+           `blocks, zeros` = c(MultiplexFitIndep$nbBlocks[[1]], MultiplexFitdep$nbBlocks[[1]]),
+           `blocks, NA` = c(MultiplexFitIndepNA$nbBlocks[[1]], MultiplexFitdepNA$nbBlocks[[1]]),
+           `ARI zeros/NA` = round(c(ARI(clust_country_indep, MultiplexFitIndepNA$memberships[[1]]),
+                                    ARI(clust_country_dep, MultiplexFitdepNA$memberships[[1]])), 2),
+           check.names = FALSE) |> kable()
+```
+
+The ICL can be compared between the two models fitted on the same data, but not between the data with zeros and with `NA`, which are not the same data.
+
+The dependent model, fitted on the data with `NA`, gives the following blocks:
+
+```{r clust dep NA}
+clust_country_depNA <- MultiplexFitdepNA$memberships[[1]]
+kable(clusterComposition(clust_country_depNA, countries),
+      caption = "Country clusters (dependent layers, pairs which never coexisted as NA)")
+kable(blockSummary(MultiplexFitdepNA, A_NA, B_NA))
+```
+
+The missing values are marked by a cross in the plot of the data:
+
+```{r plot dep NA}
+#| fig-width: 7
+#| fig-height: 4
+plot(MultiplexFitdepNA)
+```
+
+```{r austria-hungary, include = FALSE}
+ah <- which(countries == "Austria-Hungary")
+blockZeros <- clust_country_dep[ah]
+blockNA    <- clust_country_depNA[ah]
+companionsNA <- setdiff(countries[clust_country_depNA == blockNA], "Austria-Hungary")
+meanAlliancesZeros <- mean(rowSums(A)[clust_country_dep == blockZeros])
+```
+
+Most countries stay in the same block. The countries which move are mainly the ones which coexisted with few others, the most striking example being Austria-Hungary. It never coexisted with `r sum(!C[ah, ])` of the `r length(countries) - 1` other countries: with zeros, these pairs count as absences of alliance and of war, and Austria-Hungary is put in a block of countries with `r round(meanAlliancesZeros, 1)` alliances on average. Once these pairs are set to `NA`, only its contemporaries are used, and it joins the block of `r paste(head(companionsNA, 6), collapse = ", ")`, `r if (length(companionsNA) > 6) "..." else ""`. The alluvial plot follows the countries from the data with zeros to the data with `NA`:
+
+```{r alluvial NA}
+plotAlluvial(list(`dependent, zeros` = clust_country_dep, `dependent, NA` = clust_country_depNA))
+```
+
+
+
 
 ## References

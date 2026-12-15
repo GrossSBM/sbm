@@ -15,6 +15,9 @@ knitr::opts_chunk$set(fig.path = file.path(tempdir(), "figure/"))
 knitr::knit("vignettes/SBM_fungus_tree_network.qmd", output = tempfile(fileext = ".md"),
             envir = env, quiet = TRUE)
 
+## The fits are saved as they are at the end of the vignette: myBipartiteSBM
+## is saved with its custom block order ($reorder() chunk, run only with the fits).
+
 ## Drop the blockmodels object stored in the fits (several MB per fit): the
 ## results used in the vignette are already imported in the fit. It is kept
 ## for mySimpleSBM, whose $storedModels and $setModel() are used in the vignette.

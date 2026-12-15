@@ -38,7 +38,7 @@ The list of parameters \code{plotOptions} for this mesoscopic plot is:
 \item{"seed": }{seed to control the layout (free layout). Default value is NULL}
 \item{"title": }{character string for the title. Default value is NULL}
 \item{"layout": }{"free" (force-directed: the blocks are placed according to their connectivities), "groups" (one line of blocks per type of nodes, for bipartite SBM) or a matrix with the coordinates of the blocks (one row per block, rows then columns for the bipartite SBM). Default value is NULL: "free" for simple SBM, "groups" for bipartite SBM}
-\item{"vertex.color": }{Color of the blocks, one per type of nodes. Default values are taken in a hue palette without the reds of the connectivities}
+\item{"vertex.color": }{Color of the blocks, one per type of nodes. Default values are taken in a hue palette without the oranges of the connectivities}
 \item{"vertex.frame.color": }{Color of the border of the blocks. Default value is NA (no border)}
 \item{"vertex.shape": }{"circle", "square", "diamond" or "triangle", one per type of nodes. Default value is "circle": the types of nodes are distinguished by their colors}
 \item{"vertex.size": }{Factor multiplying the size of the blocks, one per type of nodes. Default value is 1}
@@ -58,7 +58,7 @@ For multipartite SBM, the list of parameters \code{plotOptions} for the mesoscop
 \item{"seed": }{seed to control the free layout. Default value is NULL}
 \item{"title": }{character string for the title. Default value is NULL}
 \item{"layout": }{"free" (the blocks are placed according to their connectivities, whatever their functional group), "groups" (one row of blocks per functional group) or a matrix with the coordinates of the blocks (one row per block, in the order of the functional groups). Default value is "free"}
-\item{"vertex.color": }{Colors of the functional groups. Default values are taken in a hue palette without the reds of the connectivities}
+\item{"vertex.color": }{Colors of the functional groups. Default values are taken in a hue palette without the oranges of the connectivities}
 \item{"vertex.frame.color": }{Color of the border of the blocks. Default value is NA (no border)}
 \item{"vertex.shape": }{"circle", "square", "diamond" or "triangle", one per functional group. Default value is "circle": the functional groups are distinguished by their colors}
 \item{"vertex.size": }{Size of the node (default is 1)}
@@ -86,14 +86,24 @@ For type = 'data' or 'expected plot', the list of parameters \code{plotOptions} 
 \item{"rowNames":}{Set true if the rownames must be plotted. Default value is FALSE}
 \item{"colNames":}{Set true if the colNames must be plotted. Default value is FALSE}
 \item{"names.size":}{Numeric. Size (in pts) of the row and column names. Default value is NULL: the size decreases with the number of nodes, so that the names do not overlap on a 5 inches plot}
-\item{"line.color": }{Chain of character. The color of the lines to separate groups if a clustering is provided. Default value is red}
-\item{"line.width": }{Numeric. Width  of the lines to separate groups. Default value is NULL, automatically chosen}
+\item{"line.color": }{Chain of character. The color of the lines separating the blocks. Default value is "white"}
+\item{"line.width": }{Numeric. Width of the lines separating the blocks. Default value is NULL: 0.8}
+\item{"blockBackground": }{Boolean. Color the background of each block (when a clustering is given), with an opacity growing with the connectivity of the block: the connectivity parameter of the model when it is known (fitted or simulated, without covariates on the edges), the mean of the observed entries of the block otherwise. Default value is TRUE (FALSE for the expected network)}
+\item{"block.color": }{Chain of character. The color of the block background. Default value is "#FFA500" (orange)}
+\item{"blockAlpha.min", "blockAlpha.max": }{Numeric. Opacity of the blocks with the lowest and highest connectivity. Default values are 0.04 and 0.75}
+\item{"blockScale": }{"linear" or "log" (log(1 + x)). Scale of the connectivity mapped to the opacity of the blocks. Default value is NULL: "log" for counts, "linear" otherwise}
+\item{"limits": }{Numeric vector of length 2. Range of the connectivity mapped to the opacity of the blocks. Default value is NULL: from 0 to the maximal connectivity (of each network). Set it to compare several plots on the same scale}
+\item{"blockLabels": }{Boolean. Label the blocks on the axes, when the names of the nodes are not printed. Default value is TRUE}
+\item{"vertex.label.name": }{Prefix of the labels of the blocks, one per type of nodes. Default value is NULL: as for the parameters and mesoscopic plots}
+\item{"panel.color": }{Chain of character. Color of the matrix behind the blocks. Default value is "#F0F1F3" (light grey)}
+\item{"cell.color": }{Chain of character. Color of the links (binary networks) and of the largest values (gray scale, logarithmic for counts; the zero counts are not drawn). Default value is "#2B2D42"}
+\item{"cell.size": }{Numeric. Size of the entries (1: side by side). Default value is NULL: 0.88 for binary networks with at most 100 nodes, 1 otherwise}
+\item{"missing.color": }{Chain of character. Color of the cross drawn on the missing values (NA), drawn in white. The diagonal of a simple network (self-loops) is not part of the model and is not marked. Default value is "grey55"}
 \item{"title": }{Chain of character. Title of the plot. Default value is NULL}
-\item{"blockBackground": }{Boolean. Color the background of each block (when \code{ordered = TRUE}), with an opacity growing with the mean value of the entries in the block. Default value is TRUE for \code{type = 'data'} and FALSE for \code{type = 'expected'}}
 \item{"graphonColors": }{Boolean. Color the entries with the colors of the graphon (see below) instead of gray levels. Default value is TRUE for \code{type = 'expected'} and FALSE for \code{type = 'data'}}
-\item{"block.color": }{Chain of character. The color of the block background. Default value is red}
-\item{"blockAlpha.min", "blockAlpha.max": }{Numeric. Opacity of the least and most dense blocks. Default values are 0.1 and 0.6}
 }
+For multiplex and multipartite networks, the same options are used (with "nodeNames" instead of "rowNames" and "colNames"); the
+opacity of the blocks is relative to each network.
 For type = 'graphon', the blocks are drawn with the colors of the block background of the data plot.
 The axes are in number of nodes, so that the aspect ratio of the plot reflects the dimensions of the network.
 The list of parameters \code{plotOptions} is

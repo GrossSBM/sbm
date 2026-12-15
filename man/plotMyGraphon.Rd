@@ -48,11 +48,11 @@ The list of parameters \code{plotOptions} for the graphon plot is
 \item "legend":  Boolean. Set TRUE if you want to see the legend. Default value is FALSE
 \item "legend.title":  Boolean. Set TRUE if you want to print the title of the legend. Default value is FALSE
 \item "legend.position":  Position of the legend. Possible values are 'bottom', 'top','left,'right'. Default value is 'bottom'
-\item "line.color":  Chain of character. The color of the lines to separate blocks. Default value is red
-\item "line.width":  Numeric. Width  of the lines to separate blocks. Default value is NULL, automatically chosen
+\item "line.color":  Chain of character. The color of the lines to separate blocks. Default value is "white"
+\item "line.width":  Numeric. Width  of the lines to separate blocks. Default value is NULL: 0.8
 \item "title":  Chain of character. Title of the plot. Default value is NULL
-\item "block.color":  Chain of character. The color of the blocks. Default value is red
-\item "blockAlpha.min", "blockAlpha.max":  Numeric. Opacity of the blocks with the lowest and highest connectivity. Default values are 0.1 and 0.6
+\item "block.color":  Chain of character. The color of the blocks. Default value is "#FFA500" (orange)
+\item "blockAlpha.min", "blockAlpha.max":  Numeric. Opacity of the blocks with the lowest and highest connectivity. Default values are 0.04 and 0.75
 \item "limits":  Numeric vector of length 2. Range of the connectivity values mapped to the colors. Default value is NULL: from 0 to the maximal value (or the range for negative values). Set it to compare several graphons on the same color scale, for instance c(0, 1) for Bernoulli models
 }
 }

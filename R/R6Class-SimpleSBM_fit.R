@@ -31,6 +31,22 @@ SimpleSBM_fit <-
         private$B <- list(if (length(B) > 0) B else matrix(0, 0, 0)) # 0x0 matrix if there are no nodes covariates or only one block
         private$Z  <- private$BMobject$memberships[[index]]$Z
         private$pi <- private$BMobject$memberships[[index]]$alpha
+      },
+      permute_blocks = function(o) { # the new block k is the former block o[k]
+        if (self$nbNodesCovariates > 0 && self$nbBlocks >= 2L && is.matrix(private$pi)) {
+          private$pi <- private$pi[, o, drop = FALSE]
+        } else {
+          private$pi <- private$pi[o]
+        }
+        ## every block x block parameter (mean, and p0 in the ZI model); the scalar var is unchanged
+        private$theta <- lapply(private$theta, function(theta) {
+          if (is.matrix(theta)) theta[o, o, drop = FALSE] else theta
+        })
+        private$Z <- private$Z[, o, drop = FALSE]
+        if (self$nbNodesCovariates > 0 && self$nbBlocks >= 2L) {
+          private$B[[1]] <- private$B[[1]][, o, drop = FALSE]
+          private$B[[1]] <- private$B[[1]] - private$B[[1]][, ncol(private$B[[1]])]
+        }
       }
     ),
     public = list(
@@ -97,7 +113,8 @@ SimpleSBM_fit <-
           exploreMax  = Inf,
           nbBlocksRange = c(4,Inf),
           nbCores       = .default_nbCores(),
-          fast          = TRUE
+          fast          = TRUE,
+          classifInit   = NULL
         )
         currentOptions[names(estimOptions)] <- estimOptions
         ## no plot when quiet, unless asked (as in estimate*SBM)
@@ -131,6 +148,10 @@ SimpleSBM_fit <-
         ## performing estimation
         private$BMobject$estimate()
 
+        ## additional initializations (k-means or clusterings supplied by the user)
+        if (!is.null(currentOptions$classifInit))
+          .classifInit_simple(currentOptions$classifInit, private$BMobject, private$Y, private$directed_)
+
         ## Exporting blockmodels output to simpleSBM_fit fields
         private$import_from_BM()
 
@@ -145,26 +166,23 @@ SimpleSBM_fit <-
         private$import_from_BM(index)
         self$reorder()
       },
-      #' @description permute group labels by order of decreasing probability
-      reorder = function(){
-        are_covariates <- (self$nbNodesCovariates > 0 && self$nbBlocks >= 2L && is.matrix(private$pi))
-        if(are_covariates) {
-          order_pi <- colMeans(private$pi)
-        }else{
-          order_pi <- private$pi
+      #' @description permute the block labels. By default, the blocks are sorted by decreasing
+      #'  expected connectivity, as done automatically after the estimation. A custom order can be
+      #'  given instead, for instance to ease the interpretation or the comparison of the plots.
+      #' @param order \code{NULL} (default) to sort the blocks by decreasing expected connectivity,
+      #'  or a permutation of \code{1:nbBlocks}: \code{order[k]} is the current block that becomes block \code{k}.
+      #'  For instance, with 4 blocks, \code{order = c(1, 3, 2, 4)} swaps blocks 2 and 3.
+      #' @return the fit itself, invisibly (the object is modified in place)
+      reorder = function(order = NULL){
+        if (is.null(order)) {
+          are_covariates <- (self$nbNodesCovariates > 0 && self$nbBlocks >= 2L && is.matrix(private$pi))
+          order_pi <- if (are_covariates) colMeans(private$pi) else private$pi
+          o <- order(private$theta$mean %*% order_pi, decreasing = TRUE)
+        } else {
+          o <- .check_block_order(order, self$nbBlocks)
         }
-        o <- order(private$theta$mean %*% order_pi, decreasing = TRUE)
-        if(are_covariates){
-          private$pi = private$pi[,o]
-        }else{
-          private$pi=private$pi[o]
-        }
-        private$theta$mean <- private$theta$mean[o, o, drop = FALSE]
-        private$Z <- private$Z[, o, drop = FALSE]
-        if (self$nbNodesCovariates > 0 && self$nbBlocks >= 2L) {
-          private$B[[1]] <- private$B[[1]][, o, drop = FALSE]
-          private$B[[1]] <- private$B[[1]] - private$B[[1]][,ncol(private$B[[1]])]
-        }
+        private$permute_blocks(o)
+        invisible(self)
       },
       #--------------------------------------------
       #' @description show method

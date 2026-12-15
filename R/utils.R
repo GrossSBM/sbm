@@ -116,3 +116,12 @@ computeNbConnectParams_MBM <- function(nbBlocks,distrib,E,directed){
   }
   nbCores
 }
+
+##-------------------------------- Block order (reorder method of the fits)
+## check that 'order' is a permutation of 1:nbBlocks and return it as integers
+.check_block_order <- function(order, nbBlocks) {
+  if (!is.numeric(order) || length(order) != nbBlocks || anyNA(order) ||
+      !setequal(order, seq_len(nbBlocks)) || any(order != round(order)))
+    stop("'order' must be a permutation of 1:", nbBlocks, " (the current block labels).", call. = FALSE)
+  as.integer(order)
+}

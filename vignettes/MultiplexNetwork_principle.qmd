@@ -30,6 +30,15 @@ The only package required for the analysis is **sbm**.
 library(sbm)
 ```
 
+The examples of this vignette, simulated in Section 4 and fitted in Section 5, illustrate the three models of Section 3.2:
+
+| Sections | Model | Layers | Network | Blocks | Missing values |
+|:---|:---|:---|:---|:---|:---|
+| 4.1, 5.1 | 1: independent layers | 1 Bernoulli, 1 Poisson | directed, 40 nodes | 2 | no |
+| 4.2, 5.2 | 2: dependent Gaussian layers | 2 Gaussian | bipartite, 80 × 30 nodes | 3 × 2 | no |
+| 4.3, 5.3 | 3: dependent Bernoulli layers | 2 Bernoulli | directed, 40 nodes | 2 | no |
+| 4.4, 5.4 | 3: dependent Bernoulli layers | 2 Bernoulli | directed, 40 nodes | 2 | 20% of each layer |
+
 ```{r precomputed-fits, include = FALSE}
 # The fits are precomputed by dev/precompute_MultiplexNetwork_principle.R and
 # loaded here. If the file is missing, the fits are run in the vignette.
@@ -70,36 +79,31 @@ they belong to:
 where $\mathcal{F}$ is a $L$ dimensional probability distribution adapted to the data.
 :::
 
-*Examples*
+The distribution $\mathcal{F}$ defines the model. Three families of models are implemented in `sbm`, according to the dependence between the layers **conditionally to the clustering** (the integration against $Z$ always makes the interactions dependent).
 
-- If all the networks are binary ($Y^\ell_{ij} \in \{0,1\}$) then $\mathcal{F}$ is a $L$-variate Bernoulli distribution and
-  $$ \alpha_{qr} = (\alpha^{\omega}_{qr}, \omega \in \{0,1\}^L)$$
-  with $\alpha^{\omega}_{qr} = \mathbb{P}\left((Y^1_{ij}, \dots,Y^L_{ij}) = \omega \mid Z_i = q, Z_j = r\right) \in [0,1]$.
-- If all the networks are weighted with real values ($Y^\ell_{ij} \in \mathbb{R}$) then $\mathcal{F}$ could be a $L$-dimensional Gaussian distribution and
-  $$ \alpha_{qr} = (\mu_{qr},\Sigma_{qr})$$
-  with $\mu_{qr} \in \mathbb{R}^L$, $\Sigma_{qr}$ a $L \times L$ covariance matrix.
-
-Note that these two models assume that the $L$ interactions are dependent **conditionally to the clustering**. The integration against the latent variables $Z$ (clustering) implies that the interactions between two pairs of nodes are also dependent.
-
-A collection of models are implemented in our package `sbm`. These models can be classified into two groups: either the layers are dependent conditionally to $Z$ or not.
-
-### 3.2 Dependent and independent layers conditionally to $Z$
-
-We consider conditional dependence in a few numbers of models:
-
-- for $L=2$ binary networks (Bernoulli);
-- for any number $L$ of layers with Gaussian multivariate distributions but restricted to $\Sigma_{qr} = \Sigma$ (same covariance in any blocks).
-
-In the binary case, the number of parameters of dependent layers explodes with the number of layers $L$ and the results become difficult to understand.
-As a consequence, we also implemented inference methods for independent layers conditionally to the clusterings for any number of layers.
+### 3.2 The models implemented
 
 ::: {.callout-note}
-## The multiplex SBM with independent layers
-The clustering $(Z_i)_{i}$ is the same as above but, conditionally to the
-clusters, the layers are independent: for any $\ell,i,j$,
+## Model 1: independent layers
+`estimateMultiplexSBM(listSBM, dependent = FALSE)` (default). Conditionally to the clustering, the layers are independent: for any $\ell,i,j$,
 $$ Y^\ell_{ij} \mid Z_i = q, Z_j = r \sim_{ind} \mathcal{F}_\ell(\alpha^\ell_{qr}),$$
-where any $\mathcal{F}_\ell$ can be Bernoulli, Poisson, Gaussian or Zero Inflated Gaussian.
+where each $\mathcal{F}_\ell$ can be Bernoulli, Poisson, Gaussian or Zero Inflated Gaussian (the layers may follow different distributions).
 :::
+
+::: {.callout-note}
+## Model 2: dependent Gaussian layers
+`estimateMultiplexSBM(listSBM, dependent = TRUE)`, all the layers being Gaussian ($Y^\ell_{ij} \in \mathbb{R}$). $\mathcal{F}$ is an $L$-dimensional Gaussian distribution, with a covariance common to all the pairs of blocks:
+$$(Y^1_{ij}, \dots,Y^L_{ij}) \mid Z_i = q, Z_j = r \sim \mathcal{N}_L(\mu_{qr}, \Sigma), \qquad \mu_{qr} \in \mathbb{R}^L.$$
+:::
+
+::: {.callout-note}
+## Model 3: dependent Bernoulli layers
+`estimateMultiplexSBM(listSBM, dependent = TRUE)`, all the layers being binary ($Y^\ell_{ij} \in \{0,1\}$), for any number $L$ of layers. $\mathcal{F}$ is an $L$-variate Bernoulli distribution: for any combination $\omega \in \{0,1\}^L$ of values over the layers,
+$$\mathbb{P}\left((Y^1_{ij}, \dots,Y^L_{ij}) = \omega \mid Z_i = q, Z_j = r\right) = \alpha^{\omega}_{qr}, \qquad \sum_{\omega \in \{0,1\}^L} \alpha^{\omega}_{qr} = 1.$$
+The parameters $\alpha^{\omega}_{qr}$ are given in `$connectParam` as `prob00`, `prob01`, `prob10`, `prob11` for $L = 2$ (the $k$-th character being the value on layer $k$).
+:::
+
+In the Bernoulli case, the number of parameters of dependent layers ($2^L - 1$ per pair of blocks) explodes with the number of layers $L$ and the results become difficult to interpret: the independent model is then an alternative.
 
 ### 3.3 Bipartite multiplex networks
 
@@ -115,8 +119,8 @@ the row and column clusterings $(Z^1_i)_{i=1,\dots,n_1}$ and $(Z^2_j)_{j=1,\dots
  (Z^2_j)_{j} \text{ i.i.d.}, \text{ indep. of } (Z^1_i)_{i} \qquad & \mathbb{P}(Z^2_j = r) = \pi^2_r, \\
  (Y^1_{ij}, \dots,Y^L_{ij})_{i,j} \text{ indep.} \mid (Z^1_i)_{i}, (Z^2_j)_{j} \qquad & (Y^1_{ij}, \dots,Y^L_{ij}) \mid Z^1_i = q, Z^2_j = r \sim \mathcal{F}(\alpha_{qr}),
 \end{align*}
-with the same distributions $\mathcal{F}$ as above (or independent layers
-$Y^\ell_{ij} \mid Z^1_i = q, Z^2_j = r \sim \mathcal{F}_\ell(\alpha^\ell_{qr})$).
+with independent layers
+$Y^\ell_{ij} \mid Z^1_i = q, Z^2_j = r \sim \mathcal{F}_\ell(\alpha^\ell_{qr})$ (model 1), or the dependent distributions $\mathcal{F}$ of the models 2 and 3.
 :::
 
 ### 3.4 Inference
@@ -126,6 +130,18 @@ The number of blocks is chosen via a penalized likelihood criterion (ICL).
 See @multiplexSBM for details.
 
 Note that, in the case of dependent networks, the inference is performed via the `blockmodels` package, while the `GREMLINS` package is used in the case of independent networks. As a consequence, the `estimOptions` arguments are slightly different.
+
+### 3.5 Partially observed layers
+
+Some interactions may not be observed: they must be coded `NA` in the matrices, and no option is needed in `estimateMultiplexSBM`.
+
+::: {.callout-note}
+## Missing values
+Assuming that the values are missing at random, a dyad $(i,j)$ contributes to the likelihood through the distribution of the layers $O_{ij}$ observed on it; a dyad observed on no layer is ignored. For the dependent models:
+
+- Model 2: $Y^{O_{ij}}_{ij} \mid Z_i = q, Z_j = r \sim \mathcal{N}\left(\mu^{O_{ij}}_{qr}, \Sigma_{O_{ij} O_{ij}}\right)$;
+- Model 3: $\displaystyle \mathbb{P}\left(Y^{O_{ij}}_{ij} = y \mid Z_i = q, Z_j = r\right) = \sum_{\omega \,:\, \omega_{O_{ij}} = y} \alpha^{\omega}_{qr}$, e.g. $\alpha^{10}_{qr} + \alpha^{11}_{qr}$ if $Y^1_{ij} = 1$ and $Y^2_{ij}$ is missing.
+:::
 
 ## 4. Data simulation
 
@@ -137,7 +153,7 @@ We simulate hereafter $2$ layers. The corresponding matrices can be plotted usin
 nbLayers <- 2
 ```
 
-### 4.1 Two independent directed layers: one Bernoulli, one Poisson, two clusters
+### 4.1 Model 1: two independent directed layers, one Bernoulli, one Poisson
 
 ```{r Independant Poisson bernoulli}
 #| fig-width: 7
@@ -169,7 +185,7 @@ The resulting object is a list of SBM objects (of the SBM class). To build such 
 listSBM_PB
 ```
 
-### 4.2 Two dependent bipartite Gaussian layers: three row clusters, two column clusters
+### 4.2 Model 2: two dependent bipartite Gaussian layers
 
 ```{r Dependent Gaussian bipartite}
 #| fig-width: 7
@@ -200,7 +216,7 @@ listSBM_GG <- mySampleMultiplexSBM_GG$listSBM
 plotMyMultiplexMatrix(listSBM_GG)
 ```
 
-### 4.3 Two dependent directed Bernoulli layers: two clusters
+### 4.3 Model 3: two dependent directed Bernoulli layers
 
 ```{r Dependent Bernoulli}
 #| fig-width: 7
@@ -241,11 +257,27 @@ listSBM_BB <- mySampleMultiplexSBM$listSBM
 plotMyMultiplexMatrix(listSBM_BB)
 ```
 
+### 4.4 Model 3 with missing values
+
+We remove $20\%$ of the values of each of the two previous Bernoulli layers. In the plot, the missing values are marked by a cross.
+
+```{r Dependent Bernoulli NA}
+#| fig-width: 7
+#| fig-height: 4
+set.seed(2)
+listSBM_BB_NA <- lapply(listSBM_BB, function(net) {
+  Y <- net$networkData
+  Y[matrix(runif(length(Y)) < 0.2, nrow(Y))] <- NA
+  defineSBM(Y, model = "bernoulli", type = "simple", dimLabels = net$dimLabels)
+})
+plotMyMultiplexMatrix(listSBM_BB_NA)
+```
+
 ## 5. Inference
 
 We are now able to perform inference on the multiplex network (search of the "best" number of clusters in terms of ICL). To do so, we have to chose the model, i.e. the distribution used in each matrix and the dependence or independence between matrices conditionally to the clusters.
 
-### 5.1 Two independent directed layers: one Bernoulli, one Poisson
+### 5.1 Model 1: two independent directed layers, one Bernoulli, one Poisson
 
 ```{r estim PB}
 #| eval: !expr exists("runFits") && runFits
@@ -286,7 +318,7 @@ We recover the clusters perfectly, up to the label switching of the blocks.
 
 
 
-### 5.2 Two dependent bipartite Gaussian layers
+### 5.2 Model 2: two dependent bipartite Gaussian layers
 
 ```{r estim GG}
 #| eval: !expr exists("runFits") && runFits
@@ -309,7 +341,7 @@ plot(res_GG)
 plot(res_GG, type = 'graphon', plotOptions = list(legend = TRUE))
 ```
 
-### 5.3 Two dependent directed Bernoulli layers
+### 5.3 Model 3: two dependent directed Bernoulli layers
 
 ```{r estim BB}
 #| eval: !expr exists("runFits") && runFits
@@ -318,6 +350,25 @@ res_BB <- estimateMultiplexSBM(listSBM_BB,dependent =  TRUE, estimOptions = list
 
 ```{r storedModels BB}
 res_BB$storedModels
+```
+
+### 5.4 Model 3 with missing values
+
+```{r estim BB NA}
+#| eval: !expr exists("runFits") && runFits
+res_BB_NA <- estimateMultiplexSBM(listSBM_BB_NA, dependent = TRUE, estimOptions = list(plot = FALSE, verbosity = 0))
+```
+
+The clusters are those of the complete layers:
+
+```{r table BB NA}
+table(complete = res_BB$memberships[[1]], partial = res_BB_NA$memberships[[1]])
+```
+
+```{r plot BB NA}
+#| fig-width: 7
+#| fig-height: 4
+plot(res_BB_NA)
 ```
 
 ## References

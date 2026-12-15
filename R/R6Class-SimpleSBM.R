@@ -124,7 +124,9 @@ SimpleSBM <-
               Mat         = self$networkData,
               dimLabels   = private$dimlab,
               clustering  = clustering,
-              plotOptions = plotOptions),
+              plotOptions = plotOptions,
+              # the background of the blocks is given by their connectivity (without edge covariates)
+              blockMeans  = if (self$nbCovariates == 0) private$theta$mean else NULL),
           "expected" =
             plotMatrix(
               Mat         = self$expectation,

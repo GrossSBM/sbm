@@ -21,7 +21,22 @@ The list of parameters \code{estimOptions} essentially tunes the optimization pr
 exploration direction for groups number. When provided, the exploring
 strategy is made to explore the provided group number. The two integer
 value representing the row group number and the column group number.
+\item "classifInit" additional initializations of the variational EM algorithm. Default \code{NULL}: only the
+default exploration of blockmodels, which starts from one block and splits or merges blocks (with spectral
+clustering initializations). This exploration may miss a partition that requires several blocks to be split at
+the same time (e.g. two compartments in a food web, in which the consumers and their resources must be
+separated together). Possible values:
+\itemize{
+\item \code{"kmeans"}: k-means clustering of the nodes according to their connections (for a directed network, the
+row and the column of each node; for a bipartite network, the rows and the columns separately), for every
+number of blocks explored. k-means uses random starts: set the seed for reproducible results;
+\item an initial clustering supplied by the user (a vector of block labels for a simple SBM; a list of two vectors,
+rows then columns, for a bipartite SBM), or a list of such clusterings.
 }
+}
+
+The VEM algorithm is run from these initializations, and blocks are then split and merged again from the new
+solutions. All the models are kept in \code{$storedModels} and the model is selected with the ICL as usual.
 }
 \section{Super classes}{
 \code{\link[sbm:SBM]{SBM}} -> \code{\link[sbm:BipartiteSBM]{BipartiteSBM}} -> \code{BipartiteSBM_fit}
@@ -134,11 +149,28 @@ Fields of the current SBM_fit will be updated accordingly.
 \if{html}{\out{<a id="method-BipartiteSBM_fit-reorder"></a>}}
 \if{latex}{\out{\hypertarget{method-BipartiteSBM_fit-reorder}{}}}
 \subsection{\code{BipartiteSBM_fit$reorder()}}{
-  permute group labels by order of decreasing probability
+  permute the block labels, in rows and in columns. By default, the blocks are sorted
+by decreasing expected connectivity, as done automatically after the estimation. A custom order
+can be given instead, for instance to ease the interpretation or the comparison of the plots.
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
-    \preformatted{BipartiteSBM_fit$reorder()}
+    \preformatted{BipartiteSBM_fit$reorder(order = NULL)}
     \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{order}}{\code{NULL} (default) to sort the blocks of both dimensions by decreasing expected connectivity,
+or a list of two permutations, for the row blocks and the column blocks. The list can be named
+\code{row}/\code{col} or by the \code{dimLabels}; otherwise the first element is for the rows.
+\code{order$row[k]} is the current row block that becomes row block \code{k}. A \code{NULL} element
+keeps the current order of this dimension. For instance, \code{order = list(row = c(1, 3, 2, 4), col = NULL)}
+swaps row blocks 2 and 3 and leaves the column blocks unchanged.}
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Returns}{
+    the fit itself, invisibly (the object is modified in place)
   }
 }
 
