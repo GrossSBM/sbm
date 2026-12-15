@@ -136,11 +136,25 @@ Fields of the current SBM_fit will be updated accordingly.
 \if{html}{\out{<a id="method-SimpleSBM_fit-reorder"></a>}}
 \if{latex}{\out{\hypertarget{method-SimpleSBM_fit-reorder}{}}}
 \subsection{\code{SimpleSBM_fit$reorder()}}{
-  permute group labels by order of decreasing probability
+  permute the block labels. By default, the blocks are sorted by decreasing
+expected connectivity, as done automatically after the estimation. A custom order can be
+given instead, for instance to ease the interpretation or the comparison of the plots.
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
-    \preformatted{SimpleSBM_fit$reorder()}
+    \preformatted{SimpleSBM_fit$reorder(order = NULL)}
     \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{order}}{\code{NULL} (default) to sort the blocks by decreasing expected connectivity,
+or a permutation of \code{1:nbBlocks}: \code{order[k]} is the current block that becomes block \code{k}.
+For instance, with 4 blocks, \code{order = c(1, 3, 2, 4)} swaps blocks 2 and 3.}
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Returns}{
+    the fit itself, invisibly (the object is modified in place)
   }
 }
 

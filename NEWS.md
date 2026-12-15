@@ -1,5 +1,10 @@
 # sbm (development version)
 
+## Block order
+
+* `$reorder()` of simple and bipartite fits gains an argument `order` to number the blocks as wanted after the estimation, e.g. `fit$reorder(c(1, 3, 2, 4))` or, for a bipartite fit, `fit$reorder(list(row = c(1, 3, 2, 4), col = NULL))` (named `row`/`col` or by the `dimLabels`; `NULL` keeps the order of a dimension). All the outputs and plots then follow this order. Without argument, the blocks are sorted by decreasing expected connectivity, as after the estimation. `$reorder()` now returns the fit invisibly
+* `$reorder()` also permutes the zero-inflation probabilities `p0` of the ZI gaussian model
+
 ## Graphics
 
 * new plot type `type = 'parameters'` for simple, bipartite, multiplex and multipartite SBM: the connectivity matrix as a heat map (one cell per pair of blocks, with its value and the colors of the graphon), the row block proportions as bars on the left and the column block proportions as bars on top. For multiplex SBM, the heat maps of the layers are side by side (the marginal connectivity of each layer in the dependent case); with layers of different models, the colors of each layer are rescaled by its maximum, the printed values being unchanged. For multipartite SBM, one heat map per network, arranged as in the data plot, with the block proportions of each functional group on the side of its band (in the colors of the functional groups of the mesoscopic view)

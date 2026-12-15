@@ -49,6 +49,24 @@ BipartiteSBM_fit <-
         )
 
 
+      },
+      permute_blocks = function(o) { # o: list of two permutations; the new row (col) block k is the former block o[[1]][k] (o[[2]][k])
+        ## every block x block parameter (mean, and p0 in the ZI model); the scalar var is unchanged
+        private$theta <- lapply(private$theta, function(theta) {
+          if (is.matrix(theta)) theta[o[[1]], o[[2]], drop = FALSE] else theta
+        })
+        for (l in 1:2) {
+          if (self$nbNodesCovariates[l] > 0 && self$nbBlocks[l] >= 2L && is.matrix(private$pi[[l]])) {
+            private$pi[[l]] <- private$pi[[l]][, o[[l]], drop = FALSE]
+          } else {
+            private$pi[[l]] <- private$pi[[l]][o[[l]]]
+          }
+          private$Z[[l]] <- private$Z[[l]][, o[[l]], drop = FALSE]
+          if (self$nbNodesCovariates[l] > 0 && self$nbBlocks[l] >= 2L) {
+            private$B[[l]] <- private$B[[l]][, o[[l]], drop = FALSE]
+            private$B[[l]] <- private$B[[l]] - private$B[[l]][, ncol(private$B[[l]])]
+          }
+        }
       }
     ),
     public = list(
@@ -172,71 +190,43 @@ BipartiteSBM_fit <-
         private$import_from_BM(models$indexModel[index])
         self$reorder()
       },
-      #' @description permute group labels by order of decreasing probability
-      reorder = function() {
-
-        are_covariates <-sapply(1:2,function(l){ (self$nbNodesCovariates[l] > 0 && self$nbBlocks[l] >= 2L && is.matrix(private$pi[[l]]))})
-        ## mean block proportions on each side
-        pi_mean <- lapply(1:2, function(l) if (are_covariates[l]) colMeans(private$pi[[l]]) else private$pi[[l]])
-        ## row blocks: mean connection to an average col node
-        oRow <- order(private$theta$mean %*% pi_mean[[2]], decreasing = TRUE)
-        ## col blocks: mean connection from an average row node
-        oCol <- order(pi_mean[[1]] %*% private$theta$mean, decreasing = TRUE)
-        o <- list(oRow, oCol)
-
-        private$theta$mean <- private$theta$mean[o[[1]], o[[2]], drop = FALSE]
-        for (l in 1:2){
-          if(are_covariates[l]){
-            private$pi[[l]] = private$pi[[l]][,o[[l]]]
-          }else{
-            private$pi[[l]] = private$pi[[l]][o[[l]]]
+      #' @description permute the block labels, in rows and in columns. By default, the blocks are sorted
+      #'  by decreasing expected connectivity, as done automatically after the estimation. A custom order
+      #'  can be given instead, for instance to ease the interpretation or the comparison of the plots.
+      #' @param order \code{NULL} (default) to sort the blocks of both dimensions by decreasing expected connectivity,
+      #'  or a list of two permutations, for the row blocks and the column blocks. The list can be named
+      #'  \code{row}/\code{col} or by the \code{dimLabels}; otherwise the first element is for the rows.
+      #'  \code{order$row[k]} is the current row block that becomes row block \code{k}. A \code{NULL} element
+      #'  keeps the current order of this dimension. For instance, \code{order = list(row = c(1, 3, 2, 4), col = NULL)}
+      #'  swaps row blocks 2 and 3 and leaves the column blocks unchanged.
+      #' @return the fit itself, invisibly (the object is modified in place)
+      reorder = function(order = NULL) {
+        if (is.null(order)) {
+          are_covariates <- sapply(1:2, function(l) (self$nbNodesCovariates[l] > 0 && self$nbBlocks[l] >= 2L && is.matrix(private$pi[[l]])))
+          ## mean block proportions on each side
+          pi_mean <- lapply(1:2, function(l) if (are_covariates[l]) colMeans(private$pi[[l]]) else private$pi[[l]])
+          ## row blocks: mean connection to an average col node
+          oRow <- order(private$theta$mean %*% pi_mean[[2]], decreasing = TRUE)
+          ## col blocks: mean connection from an average row node
+          oCol <- order(pi_mean[[1]] %*% private$theta$mean, decreasing = TRUE)
+          o <- list(oRow, oCol)
+        } else {
+          if (!is.list(order) || length(order) != 2)
+            stop("'order' must be NULL or a list of two permutations (row blocks, column blocks).", call. = FALSE)
+          if (!is.null(names(order))) {
+            dimNames <- list(c("row", unname(self$dimLabels[1])), c("col", unname(self$dimLabels[2])))
+            side <- sapply(names(order), function(nm) which(sapply(dimNames, function(d) nm %in% d))[1])
+            if (anyNA(side) || anyDuplicated(side))
+              stop("The names of 'order' must be 'row' and 'col', or the dimLabels: ",
+                   paste(self$dimLabels, collapse = ", "), ".", call. = FALSE)
+            order <- order[order(side)]
           }
-          private$Z[[l]] <- private$Z[[l]][, o[[l]], drop = FALSE]
-          if (self$nbNodesCovariates[l] > 0 && self$nbBlocks[l] >= 2L) {
-            private$B[[l]] <- private$B[[l]][, o[[l]], drop = FALSE]
-            private$B[[l]] <- private$B[[l]] - private$B[[l]][,ncol(private$B[[l]])]
-          }
+          o <- lapply(1:2, function(l) {
+            if (is.null(order[[l]])) seq_len(self$nbBlocks[l]) else .check_block_order(order[[l]], self$nbBlocks[l])
+          })
         }
-
-
-
-        #ncol_Xnodes <- sapply(private$Xnodes,function(Mat){ifelse(is.null(Mat),0,ncol(Mat))})
-        #blockProp_estim <- self$blockProp
-        #nbBlocks <- self$nbBlocks
-        # if(nbBlocks[1]>1){
-        #   oRow <- order(private$theta$mean %*%blockProp_estim[[2]], decreasing = TRUE)
-        #   }else{oRow=c(1)
-        # }
-        # if(nbBlocks[2]>1){
-        #   oCol <- order(blockProp_estim[[1]] %*% private$theta$mean, decreasing = TRUE)
-        # }else{oCol=c(1)
-        # }
-        #
-        # if (ncol_Xnodes[1] > 0 && self$nbBlocks[1] >= 2L) {
-        #     private$pi[[1]] <- private$pi[[1]][, oRow, drop = FALSE]
-        #   } else {
-        #     private$pi[[1]] <- private$pi[[1]][oRow]
-        #   }
-        #
-        #
-        #   if (ncol_Xnodes[2] > 0 && self$nbBlocks[2] >= 2L) {
-        #     private$pi[[2]] <- private$pi[[2]][,oCol, drop = FALSE]
-        #   } else {
-        #   private$pi[[2]] <- private$pi[[2]][oCol]
-        #   }
-        #
-        #
-        # private$theta$mean <- private$theta$mean[oRow, oCol, drop = FALSE]
-        # private$Z[[1]] <- private$Z[[1]][, oRow, drop = FALSE]
-        # private$Z[[2]] <- private$Z[[2]][, oCol, drop = FALSE]
-        # if (length(private$B[[1]]) > 0){
-        #   private$B[[1]] <- private$B[[1]][, oRow, drop = FALSE]
-        #   private$B[[1]] <- private$B[[1]] - private$B[[1]][,ncol(private$B[[1]])]
-        # }
-        # if (length(private$B[[2]]) > 0){
-        #   private$B[[2]] <- private$B[[2]][, oCol, drop = FALSE]
-        #   private$B[[2]] <- private$B[[2]] - private$B[[2]][,ncol(private$B[[2]])]
-        # }
+        private$permute_blocks(o)
+        invisible(self)
       },
       #' @description show method
       #' @param type character used to specify the type of SBM

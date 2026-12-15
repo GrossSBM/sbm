@@ -134,11 +134,28 @@ Fields of the current SBM_fit will be updated accordingly.
 \if{html}{\out{<a id="method-BipartiteSBM_fit-reorder"></a>}}
 \if{latex}{\out{\hypertarget{method-BipartiteSBM_fit-reorder}{}}}
 \subsection{\code{BipartiteSBM_fit$reorder()}}{
-  permute group labels by order of decreasing probability
+  permute the block labels, in rows and in columns. By default, the blocks are sorted
+by decreasing expected connectivity, as done automatically after the estimation. A custom order
+can be given instead, for instance to ease the interpretation or the comparison of the plots.
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
-    \preformatted{BipartiteSBM_fit$reorder()}
+    \preformatted{BipartiteSBM_fit$reorder(order = NULL)}
     \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{order}}{\code{NULL} (default) to sort the blocks of both dimensions by decreasing expected connectivity,
+or a list of two permutations, for the row blocks and the column blocks. The list can be named
+\code{row}/\code{col} or by the \code{dimLabels}; otherwise the first element is for the rows.
+\code{order$row[k]} is the current row block that becomes row block \code{k}. A \code{NULL} element
+keeps the current order of this dimension. For instance, \code{order = list(row = c(1, 3, 2, 4), col = NULL)}
+swaps row blocks 2 and 3 and leaves the column blocks unchanged.}
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Returns}{
+    the fit itself, invisibly (the object is modified in place)
   }
 }
 
