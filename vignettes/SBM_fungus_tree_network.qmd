@@ -72,6 +72,8 @@ treeNames   <- trimws(sub("\\(.*", "", fungusTreeNetwork$tree_names))
 fungusNames <- trimws(sub(" (var\\.|f\\.sp\\.) .*", "", sub("\\(.*", "", fungusTreeNetwork$fungus_names)))
 clade       <- fungusTreeNetwork$tree_clade
 table(clade)
+cladeColors <- c(conifer = "#1B7837", broadleaved = "#8C510A") # green and brown
+treeColors  <- cladeColors[clade]
 ```
 
 ```{r data summaries, include = FALSE}
@@ -105,10 +107,12 @@ kable(data.frame(
   check.names = FALSE))
 ```
 
-To describe the blocks, we use two functions. The first one gives the composition of the blocks, with the names of the nodes of each block in a column:
+To describe the blocks, we use two functions. The first one gives the composition of the blocks, with the names of the nodes of each block in a column. The names can be colored, which we use to write the trees with the color of their clade (<span style="color:#1B7837">conifers</span> in green and <span style="color:#8C510A">broadleaved trees</span> in brown):
 
 ```{r cluster composition function}
-clusterComposition <- function(memberships, nodeNames) {
+clusterComposition <- function(memberships, nodeNames, nodeColors = NULL) {
+  if (!is.null(nodeColors))
+    nodeNames <- sprintf('<span style="color:%s">%s</span>', nodeColors, nodeNames)
   clusters <- split(nodeNames, factor(memberships, levels = 1:max(memberships)))
   maxSize  <- max(lengths(clusters))
   tab <- sapply(clusters, function(x) c(x, rep("", maxSize - length(x))))
@@ -213,7 +217,7 @@ The composition of the blocks, the number of trees of each clade in each block a
 
 ```{r binary composition}
 degreeBinary <- rowSums(tree_tree_binary)
-kable(clusterComposition(mySimpleSBM$memberships, treeNames), caption = "Tree clusters (Bernoulli SBM)")
+kable(clusterComposition(mySimpleSBM$memberships, treeNames, treeColors), caption = "Tree clusters (Bernoulli SBM)")
 kable(cladeComposition(mySimpleSBM$memberships, degreeBinary, "mean degree"), row.names = FALSE)
 ```
 
@@ -312,7 +316,7 @@ plot(mySimpleSBMPoisson, type = "meso", plotOptions = list(seed = 1))
 
 ```{r list names blocks Poisson}
 strength <- rowSums(tree_tree)
-kable(clusterComposition(mySimpleSBMPoisson$memberships, treeNames),
+kable(clusterComposition(mySimpleSBMPoisson$memberships, treeNames, treeColors),
       caption = "Tree clusters (Poisson SBM)")
 kable(cladeComposition(mySimpleSBMPoisson$memberships, strength, "mean nb of shared fungi"), row.names = FALSE)
 ```
@@ -402,7 +406,7 @@ plot(mySimpleSBMCov, type = "parameters", plotOptions = list(values.digits = 1))
 ```
 
 ```{r covariates composition}
-kable(clusterComposition(mySimpleSBMCov$memberships, treeNames),
+kable(clusterComposition(mySimpleSBMCov$memberships, treeNames, treeColors),
       caption = "Tree clusters (Poisson SBM with covariates)")
 kable(cladeComposition(mySimpleSBMCov$memberships, rowSums(B), "mean nb of fungi"), row.names = FALSE)
 ```
@@ -457,6 +461,13 @@ myBipartiteSBM <-
   estimateBipartiteSBM(model = 'bernoulli', dimLabels = c('tree', 'fungus'), estimOptions = list(verbosity = 0, plot = FALSE))
 ```
 
+After the estimation, the blocks are numbered by decreasing expected connectivity. This order is arbitrary, and another one can make the structure easier to read. The method `$reorder()` takes a permutation of the blocks of each dimension: `order$tree[k]` is the current block of trees which becomes block `k`. Here we swap blocks 2 and 3 in both dimensions, so that the trees and the fungi of the conifers come first, then those of the broadleaves, the fungi found on both clades being in the middle (block `f3`). The two modules described below then appear along the diagonal of the plots. The fit is modified in place.
+
+```{r tree_fungi_bipartite reorder}
+#| eval: !expr exists("runFits") && runFits
+myBipartiteSBM$reorder(list(tree = c(1, 3, 2, 4), fungus = c(1, 3, 2, 4)))
+```
+
 ```{r bipartite.sbm fields}
 myBipartiteSBM$nbNodes
 myBipartiteSBM$nbBlocks
@@ -494,7 +505,7 @@ The clusters of trees, with the number of trees of each clade and their mean num
 
 ```{r list names blocks tree Bipartite}
 zT <- myBipartiteSBM$memberships$tree
-kable(clusterComposition(zT, treeNames), caption = "Tree clusters (bipartite SBM)")
+kable(clusterComposition(zT, treeNames, treeColors), caption = "Tree clusters (bipartite SBM)")
 kable(cladeComposition(zT, rowSums(tree_fungus), "mean nb of fungi"), row.names = FALSE)
 ```
 
